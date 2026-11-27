@@ -1,0 +1,36 @@
+# OBSIDIAN OS / V25 / GRUB2
+# Only visuals. Does not alter boot entries, passwords or kernel arguments.
+title-text: ""
+desktop-color: "#050505"
+desktop-image: "background.png"
+desktop-image-scale-method: "stretch"
+terminal-font: "Unifont Regular 16"
+terminal-border: "0"
++ boot_menu {
+ left = 28%
+ top = 50%
+ width = 44%
+ height = 24%
+ item_font = "Unifont Regular 16"
+ selected_item_font = "Unifont Regular 16"
+ item_color = "#bcbcbc"
+ selected_item_color = "#ffffff"
+ item_height = 48
+ item_padding = 20
+ item_spacing = 10
+ icon_width = 0
+ icon_height = 0
+ scrollbar = false
+ selected_item_pixmap_style = "select_*.png"
+}
++ label {
+ id = "__timeout__"
+ left = 38%
+ top = 78%
+ width = 24%
+ height = 26
+ align = "center"
+ color = "#bcbcbc"
+ font = "Unifont Regular 16"
+ text = "Booting in %d seconds"
+}

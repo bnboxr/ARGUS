@@ -1,0 +1,48 @@
+test_installer_stages (test_rev15.Rev15.test_installer_stages) ... ok
+test_lock_insert_preserves_auth (test_rev15.Rev15.test_lock_insert_preserves_auth) ... ok
+test_native_metadata_and_abi (test_rev15.Rev15.test_native_metadata_and_abi) ... ok
+test_panel_insert_exact (test_rev15.Rev15.test_panel_insert_exact) ... ok
+test_qml_noninteractive (test_rev15.Rev15.test_qml_noninteractive) ... ok
+test_refuses_unknown_or_double_patch (test_rev15.Rev15.test_refuses_unknown_or_double_patch) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.001s
+
+OK
+test_candidate_strict (test_rev14.Rev14.test_candidate_strict) ... ok
+test_console_assets (test_rev14.Rev14.test_console_assets) ... /mnt/data/rev15-work/argus-os-v30-SLIM-REV15/tests/test_rev14.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(im.mode,'RGBA');self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+ok
+test_hook_shell (test_rev14.Rev14.test_hook_shell) ... ok
+test_installer (test_rev14.Rev14.test_installer) ... ok
+test_neutral_helpers (test_rev14.Rev14.test_neutral_helpers) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.012s
+
+OK
+test_boot_motion_and_shapes (test_rev13.Rev13.test_boot_motion_and_shapes) ... ok
+test_installer_rebuilds_initrd (test_rev13.Rev13.test_installer_rebuilds_initrd) ... ok
+test_login_overlay_only (test_rev13.Rev13.test_login_overlay_only) ... ok
+test_static_native_shell (test_rev13.Rev13.test_static_native_shell) ... ok
+test_terminal_wiring (test_rev13.Rev13.test_terminal_wiring) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.054s
+
+OK
+test_consolidation (test_rev12.Rev12.test_consolidation) ... ok
+test_single_default_and_split_tree (test_rev12.Rev12.test_single_default_and_split_tree) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.000s
+
+OK
+test_grub_compact_and_slices (test_rev11.Rev11.test_grub_compact_and_slices) ... ok
+test_quad_is_opt_in_and_single_command (test_rev11.Rev11.test_quad_is_opt_in_and_single_command) ... ok
+test_revision_wires_only_two_components (test_rev11.Rev11.test_revision_wires_only_two_components) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.004s
+
+OK

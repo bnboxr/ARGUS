@@ -1,0 +1,43 @@
+# ARGUS OS / V30 / GRUB2
+# Only visuals. Does not alter boot entries, passwords or kernel arguments.
+title-text: ""
+desktop-color: "#050505"
+desktop-image: "background.png"
+desktop-image-scale-method: "stretch"
+terminal-font: "Unifont Regular 16"
+terminal-box: "console_*.png"
+terminal-left: "15%"
+terminal-top: "18%"
+terminal-width: "70%"
+terminal-height: "64%"
+terminal-border: "12"
++ boot_menu {
+ left = 24%
+ top = 33%
+ width = 52%
+ height = 40%
+ item_font = "Unifont Regular 16"
+ selected_item_font = "Unifont Regular 16"
+ item_color = "#e6d9cc"
+ selected_item_color = "#fff1dc"
+ item_height = 42
+ item_padding = 10
+ item_spacing = 9
+ icon_width = 25
+ icon_height = 25
+ item_icon_space = 15
+ scrollbar = false
+ item_pixmap_style = "item_*.png"
+ selected_item_pixmap_style = "select_*.png"
+}
++ label {
+ id = "__timeout__"
+ left = 59%
+ top = 76%
+ width = 22%
+ height = 26
+ align = "right"
+ color = "#bcbcbc"
+ font = "Unifont Regular 16"
+ text = "Booting in %d seconds"
+}

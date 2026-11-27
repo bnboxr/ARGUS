@@ -1,0 +1,9 @@
+test_display_names_and_ids (test_rev6_brand.Rev6Brand.test_display_names_and_ids) ... ok
+test_generated_labels (test_rev6_brand.Rev6Brand.test_generated_labels) ... ok
+test_stencil (test_rev6_brand.Rev6Brand.test_stencil) ... ok
+test_vector_shared (test_rev6_brand.Rev6Brand.test_vector_shared) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.049s
+
+OK

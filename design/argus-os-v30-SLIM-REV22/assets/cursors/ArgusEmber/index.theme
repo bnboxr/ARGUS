@@ -1,0 +1,4 @@
+[Icon Theme]
+Name=ARGUS Ember
+Comment=Black graphite and orange pointer; other roles inherit Breeze
+Inherits=breeze_cursors

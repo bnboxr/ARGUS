@@ -1,0 +1,27 @@
+test_avatar_monochrome (test_rev10.Rev10.test_avatar_monochrome) ... ok
+test_black_fallback (test_rev10.Rev10.test_black_fallback) ... ok
+test_logout_guard_only_standalone (test_rev10.Rev10.test_logout_guard_only_standalone) ... ok
+test_sddm_neutral_palette (test_rev10.Rev10.test_sddm_neutral_palette) ... ok
+test_sddm_qt6_palette_import (test_rev10.Rev10.test_sddm_qt6_palette_import) ... ok
+test_grub_compact_and_slices (test_rev11.Rev11.test_grub_compact_and_slices) ... ok
+test_quad_is_opt_in_and_single_command (test_rev11.Rev11.test_quad_is_opt_in_and_single_command) ... ok
+test_revision_wires_only_two_components (test_rev11.Rev11.test_revision_wires_only_two_components) ... ok
+test_consolidation (test_rev12.Rev12.test_consolidation) ... ok
+test_single_default_and_split_tree (test_rev12.Rev12.test_single_default_and_split_tree) ... ok
+test_boot_motion_and_shapes (test_rev13.Rev13.test_boot_motion_and_shapes) ... ok
+test_installer_rebuilds_initrd (test_rev13.Rev13.test_installer_rebuilds_initrd) ... ok
+test_login_overlay_only (test_rev13.Rev13.test_login_overlay_only) ... ok
+test_static_native_shell (test_rev13.Rev13.test_static_native_shell) ... ok
+test_terminal_wiring (test_rev13.Rev13.test_terminal_wiring) ... ok
+test_candidate_strict (test_rev14.Rev14.test_candidate_strict) ... ok
+test_console_assets (test_rev14.Rev14.test_console_assets) ... /mnt/data/rev14-work/argus-os-v30-SLIM-REV14/tests/test_rev14.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(im.mode,'RGBA');self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+ok
+test_hook_shell (test_rev14.Rev14.test_hook_shell) ... ok
+test_installer (test_rev14.Rev14.test_installer) ... ok
+test_neutral_helpers (test_rev14.Rev14.test_neutral_helpers) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.062s
+
+OK

@@ -1,0 +1,165 @@
+test_detect_tamper (test_boot.TestV30.test_detect_tamper) ... ok
+test_existing_theme_refusal (test_boot.TestV30.test_existing_theme_refusal) ... ok
+test_graphics_are_grayscale (test_boot.TestV30.test_graphics_are_grayscale) ... /mnt/data/rev3-work/obsidian-os-v30-SLIM-REV3/tests/test_boot.py:17: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b in im.getdata()),str(p))
+ok
+test_installer_has_no_grub_modification (test_boot.TestV30.test_installer_has_no_grub_modification) ... ok
+test_plymouth_activation_restore (test_boot.TestV30.test_plymouth_activation_restore) ... ok
+test_plymouth_has_progress_and_password_prompt (test_boot.TestV30.test_plymouth_has_progress_and_password_prompt) ... ok
+test_qml_has_actual_login (test_boot.TestV30.test_qml_has_actual_login) ... ok
+test_sddm_precedence_preserves_vendor_config (test_boot.TestV30.test_sddm_precedence_preserves_vendor_config) ... ok
+test_sddm_selection_and_restore (test_boot.TestV30.test_sddm_selection_and_restore) ... ok
+test_stage_and_unstage (test_boot.TestV30.test_stage_and_unstage) ... ok
+test_desktop_does_not_create_panels (test_desktop.DesktopTests.test_desktop_does_not_create_panels) ... ok
+test_install_restore (test_desktop.DesktopTests.test_install_restore) ... ok
+test_stretch_and_render_actual_frame_segments (test_desktop.DesktopTests.test_stretch_and_render_actual_frame_segments) ... ok
+test_svg_ids_unique_and_neutral (test_desktop.DesktopTests.test_svg_ids_unique_and_neutral) ... ok
+test_tab_alpha_and_palette (test_desktop.DesktopTests.test_tab_alpha_and_palette) ... /mnt/data/rev3-work/obsidian-os-v30-SLIM-REV3/tests/test_desktop.py:38: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+ok
+test_aurorae_real_alpha_and_mask (test_glass.Glass.test_aurorae_real_alpha_and_mask) ... ok
+test_kvantum_and_sddm_material (test_glass.Glass.test_kvantum_and_sddm_material) ... ok
+test_panel_mode_only (test_glass.Glass.test_panel_mode_only) ... ok
+test_panel_opacity_and_fallback (test_glass.Glass.test_panel_opacity_and_fallback) ... ok
+test_panel_rejects_changed_opacity (test_glass.Glass.test_panel_rejects_changed_opacity) ... ok
+test_exact_restore (test_lock.LockTest.test_exact_restore) ... ok
+test_apply_verify_restore (test_panels_fixed.Tests.test_apply_verify_restore) ... ok
+test_no_duplication (test_panels_fixed.Tests.test_no_duplication) ... ok
+test_partial_failure_recovery (test_panels_fixed.Tests.test_partial_failure_recovery) ... ok
+test_renamed_id_refused (test_panels_fixed.Tests.test_renamed_id_refused) ... ok
+test_subsequent_user_change_refused_restore (test_panels_fixed.Tests.test_subsequent_user_change_refused_restore) ... ok
+test_common_backdrop (test_slim_rev3.SlimRev3.test_common_backdrop) ... ok
+test_grub_selection_light_only (test_slim_rev3.SlimRev3.test_grub_selection_light_only) ... ok
+test_plymouth_sheet_and_track (test_slim_rev3.SlimRev3.test_plymouth_sheet_and_track) ... ok
+test_sddm_single_card (test_slim_rev3.SlimRev3.test_sddm_single_card) ... ok
+test_shared_material (test_slim_rev3.SlimRev3.test_shared_material) ... /mnt/data/rev3-work/obsidian-os-v30-SLIM-REV3/tests/test_slim_rev3.py:13: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+ok
+test_install_sets_default_and_restore (test_terminal_integration.Terminal.test_install_sets_default_and_restore) ... ok
+test_native_defaults (test_terminal_integration.Terminal.test_native_defaults) ... ok
+test_shell_installers_parse (test_terminal_integration.Terminal.test_shell_installers_parse) ... ok
+test_css_preserves_caps_and_native_width (test_v29_additions.V30.test_css_preserves_caps_and_native_width) ... ok
+test_frame_no_horizontal_periodic_highlight (test_v29_additions.V30.test_frame_no_horizontal_periodic_highlight) ... ok
+test_kvantum_sections_match_drawn_ids (test_v29_additions.V30.test_kvantum_sections_match_drawn_ids) ... ok
+test_lock_wallpaper_distinct (test_v29_additions.V30.test_lock_wallpaper_distinct) ... ok
+test_plymouth_animation_loop (test_v29_additions.V30.test_plymouth_animation_loop) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 25.919s
+
+OK
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel opacity restored. No panel/widget changes.
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+APLICAT: două panouri fixe (ID 2 jos + ID 23 sus). Niciun panou/widget nou.
+VERIFICAT: ID 2 și 23 sunt fixe și nu sunt duplicate active pe aceleași margini
+Dimensiunea și grafica iconurilor nu au fost modificate
+RESTAURAT: modurile anterioare de ascundere. Backup Plasma păstrat: /tmp/tmpahl8pry8/state/plasma-appletsrc.before
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+RESTAURAT: modurile anterioare de ascundere. Backup Plasma păstrat: /tmp/tmp4jdwhbpo/state/plasma-appletsrc.before
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+APLICAT: două panouri fixe (ID 2 jos + ID 23 sus). Niciun panou/widget nou.
+test_9_slice_edges_no_tile_stripes (test_grub25.TestGrubForge.test_9_slice_edges_no_tile_stripes) ... ok
+test_activate_failure_rolls_back (test_grub25.TestGrubForge.test_activate_failure_rolls_back) ... ok
+test_assets_and_monochrome (test_grub25.TestGrubForge.test_assets_and_monochrome) ... ok
+test_enable_requires_explicit_optin_and_restore (test_grub25.TestGrubForge.test_enable_requires_explicit_optin_and_restore) ... ok
+test_modified_activation_snippet_refused (test_grub25.TestGrubForge.test_modified_activation_snippet_refused) ... ok
+test_source_does_not_modify_old_grub_theme (test_grub25.TestGrubForge.test_source_does_not_modify_old_grub_theme) ... ok
+test_stage_validate_rollback (test_grub25.TestGrubForge.test_stage_validate_rollback) ... ok
+test_console_refused (test_grub252.Test.test_console_refused) ... ok
+test_enable_restore (test_grub252.Test.test_enable_restore) ... ok
+test_rollback_on_preview_failure (test_grub252.Test.test_rollback_on_preview_failure) ... ok
+test_theme_not_selected_rollback (test_grub252.Test.test_theme_not_selected_rollback) ... ok
+test_unsafe_theme_expression_refused (test_grub252.Test.test_unsafe_theme_expression_refused) ... ok
+test_verify_detects_tamper (test_grub252.Test.test_verify_detects_tamper) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.175s
+
+OK
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+ENABLED V30 GRUB theme only. Verify visually at next reboot.
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+RESTORED: removed V30 selection and regenerated original GRUB configuration
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+V30 GRUB assets removed. Boot entries and other themes untouched.
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+ENABLED V30 GRUB theme only. Verify visually at next reboot.
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+ACTIVAT: GRUB V30 este selectat în grub.cfg, iar meniul conține intrări de boot
+Aspectul trebuie verificat la repornire; această verificare nu simulează firmware-ul
+GRUB V30.2 VERIFIED: selecție activă în grub.cfg și configurații intacte
+RESTORED: toate fișierele originale au fost puse la loc și GRUB regenerat
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+ACTIVAT: GRUB V30 este selectat în grub.cfg, iar meniul conține intrări de boot
+Aspectul trebuie verificat la repornire; această verificare nu simulează firmware-ul

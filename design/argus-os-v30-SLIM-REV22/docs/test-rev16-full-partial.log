@@ -1,0 +1,4 @@
+../mnt/data/rev16-work/argus-os-v30-SLIM-REV16/tests/test_boot.py:17: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b in im.getdata()),str(p))
+.......
+Full suite stopped by 25s timeout (exit 124); not a full pass.

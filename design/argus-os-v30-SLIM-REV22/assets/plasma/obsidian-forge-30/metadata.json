@@ -1,0 +1,13 @@
+{
+  "KPlugin": {
+    "Id": "obsidian-forge-30",
+    "Name": "ARGUS EMBER 30",
+    "Version": "30.0",
+    "Description": "Original graphite material",
+    "Authors": [
+      {
+        "Name": "ARGUS OS"
+      }
+    ]
+  }
+}

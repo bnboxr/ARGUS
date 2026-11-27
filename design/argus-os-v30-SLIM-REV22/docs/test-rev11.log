@@ -1,0 +1,8 @@
+test_default_quad_and_single_command (test_rev11.Rev11.test_default_quad_and_single_command) ... ok
+test_grub_compact_and_slices (test_rev11.Rev11.test_grub_compact_and_slices) ... ok
+test_revision_wires_only_two_components (test_rev11.Rev11.test_revision_wires_only_two_components) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.006s
+
+OK

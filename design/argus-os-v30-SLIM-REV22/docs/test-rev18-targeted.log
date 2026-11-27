@@ -1,0 +1,70 @@
+/tmp/rev18/argus-os-v30-SLIM-REV17/tests/test_rev10.py:9: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(im.size,(512,512)); r,g,b=im.convert('RGB').split();self.assertIsNotNone(ImageChops.difference(r,g).getbbox());self.assertTrue(all(r>=g>=b for r,g,b in im.convert("RGB").getdata()))
+................/tmp/rev18/argus-os-v30-SLIM-REV17/tests/test_rev14.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(im.mode,'RGBA');self.assertTrue(all(r>=g>=b for r,g,b,a in im.getdata()))
+.................../tmp/rev18/argus-os-v30-SLIM-REV17/tests/test_rev17.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  with Image.open(R/p) as im:self.assertTrue(any(r>g>b and a>128 for r,g,b,a in im.convert('RGBA').getdata()))
+.......PREFLIGHT OK: 2 unique themes; no GRUB/KWin/panels changes
+STAGED: Plymouth30 + SDDM30 assets only. GRUB unchanged by this operation.
+VERIFIED: staged assets; script-state SDDM= False Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED: local SDDM [Theme] Current=obsidian-forge-30. Previous file saved; no service restarted.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED Plymouth V30; previous theme saved: text
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpsxdt9mqi/usr/share/sddm/themes/obsidian-forge-30
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpsxdt9mqi/usr/share/sddm/themes/obsidian-forge-30
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: REV4 upgraded. Previous assets/state: /tmp/tmpsxdt9mqi/var/lib/obsidian-forge-30/rev4-backup-2_kf4rvf
+................SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+Integration backups: /tmp/tmphe5nhqmc/.local/state/obsidian-argus-integration/rev4-ukv_zf4k
+TerminalApplication: /tmp/tmphe5nhqmc/.local/opt/obsidian-argus-30/bin/argus-glass
+TerminalService: obsidian-argus.desktop
+KDE/XDG files and Dolphin action verified; global hotkey and live launch must be checked in Plasma.
+TerminalApplication: /tmp/tmphe5nhqmc/.local/opt/obsidian-argus-30/bin/argus-glass
+TerminalService: obsidian-argus.desktop
+KDE/XDG files and Dolphin action verified; global hotkey and live launch must be checked in Plasma.
+PREFLIGHT OK: 2 unique themes; no GRUB/KWin/panels changes
+STAGED: Plymouth30 + SDDM30 assets only. GRUB unchanged by this operation.
+VERIFIED: staged assets; script-state SDDM= False Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED: local SDDM [Theme] Current=obsidian-forge-30. Previous file saved; no service restarted.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED Plymouth V30; previous theme saved: text
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmp4rr9xp2v/usr/share/plymouth/themes/obsidian-forge-30
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmp4rr9xp2v/usr/share/plymouth/themes/obsidian-forge-30
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: REV7 upgraded. Previous assets/state: /tmp/tmp4rr9xp2v/var/lib/obsidian-forge-30/rev7-backup-h75v6u5s
+./tmp/rev18/argus-os-v30-SLIM-REV17/tests/test_rev7.py:17: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(last.getchannel("A").tobytes(),expected.getchannel("A").tobytes()); self.assertTrue(any(r>g>b and a>200 for r,g,b,a in last.getdata()))
+...............
+----------------------------------------------------------------------
+Ran 74 tests in 1.254s
+
+OK
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+Previous profile: /tmp/tmppvyobs1n/argus-profile-backup-o1azmlha
+Previous wallpaper plugin: /tmp/tmpm23mwt53/state/rev9-plugin-amifawvc/plugin
+Installed ARGUS Living Black Velvet: /tmp/tmpm23mwt53/dest
+Wallpaper plugin already installed

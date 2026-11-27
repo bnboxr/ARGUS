@@ -1,0 +1,16 @@
+test_blur_queues_without_capability (test_rev9.Rev9.test_blur_queues_without_capability) ... ok
+test_hardware_probe_rejects_missing_profile_and_failing_decode (test_rev9.Rev9.test_hardware_probe_rejects_missing_profile_and_failing_decode) ... ok
+test_i965_selected_only_after_actual_decode (test_rev9.Rev9.test_i965_selected_only_after_actual_decode) ... ok
+test_managed_idempotence (test_rev9.Rev9.test_managed_idempotence) ... ok
+test_native_video_profile_and_frames (test_rev9.Rev9.test_native_video_profile_and_frames) ... ok
+test_profile_strings_and_unmanaged_conflict (test_rev9.Rev9.test_profile_strings_and_unmanaged_conflict) ... ok
+test_wallpaper_transaction (test_rev9.Rev9.test_wallpaper_transaction) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.123s
+
+OK
+Previous profile: /tmp/tmpve_hgsie/argus-profile-backup-4fh19aqz
+Previous wallpaper plugin: /tmp/tmpeqzdsxnq/state/rev9-plugin-1b_hzcmq/plugin
+Installed ARGUS Living Black Velvet: /tmp/tmpeqzdsxnq/dest
+Wallpaper plugin already installed

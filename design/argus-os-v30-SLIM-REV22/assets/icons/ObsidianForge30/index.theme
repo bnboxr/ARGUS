@@ -1,0 +1,26 @@
+[Icon Theme]
+Name=ARGUS EMBER 30
+Comment=Orange symbolic overrides + Breeze Dark fallback
+Inherits=breeze-dark,breeze,hicolor
+Directories=scalable/apps,scalable/places,scalable/actions,scalable/mimetypes
+
+[scalable/apps]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=256
+[scalable/places]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=256
+[scalable/actions]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=256
+[scalable/mimetypes]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=256

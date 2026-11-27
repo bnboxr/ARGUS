@@ -1,0 +1,17 @@
+{
+    "programs": [
+
+    ],
+    "stream_groups": [
+
+    ],
+    "streams": [
+        {
+            "profile": "Constrained Baseline",
+            "width": 1366,
+            "height": 768,
+            "avg_frame_rate": "64/1",
+            "nb_frames": "512"
+        }
+    ]
+}

@@ -1,0 +1,336 @@
+// ARGUS REV7 — particle assembly; no separate loading bar.
+// Plymouth supplies estimated boot progress (duration, progress 0..1).
+bg_image = Image("background.png");
+bg_sprite = Sprite();
+orbit_plate = Image("orbit-plate.png");
+orbit_panel = Sprite(); orbit_panel.SetZ(-25);
+orbit_light = Sprite(); orbit_light.SetZ(80);
+startup_label = Sprite(); startup_label.SetZ(101);
+state.orbitTick = 0; state.orbitIndex = -1;
+particle_sprite = Sprite();
+particle_sprite.SetZ(100);
+question_sprite = Sprite();
+question_sprite.SetZ(200);
+secret_sprite = Sprite();
+secret_sprite.SetZ(201);
+message_sprite = Sprite();
+message_sprite.SetZ(202);
+state.w = -1; state.h = -1;
+state.target = 0; state.shown = 0; state.frame = -1;
+// REV8 velvet: native sprites, no video decoder or fullscreen frame copies.
+dust_fine = Image("dust-fine.png"); dust_small = Image("dust-small.png");
+state.dustTick = 0;
+fun dust_init() {
+  global.dust[0].sprite = Sprite(dust_small);
+  global.dust[0].sprite.SetZ(-50); global.dust[0].x = 0.384909; global.dust[0].y = 0.461173; global.dust[0].dx = -0.016353; global.dust[0].dy = -0.008926; global.dust[0].phase = 0.416544;
+  global.dust[1].sprite = Sprite(dust_fine);
+  global.dust[1].sprite.SetZ(-50); global.dust[1].x = 0.179022; global.dust[1].y = 0.417357; global.dust[1].dx = 0.009806; global.dust[1].dy = 0.009685; global.dust[1].phase = 0.243105;
+  global.dust[2].sprite = Sprite(dust_fine);
+  global.dust[2].sprite.SetZ(-50); global.dust[2].x = 0.209941; global.dust[2].y = 0.475043; global.dust[2].dx = -0.015040; global.dust[2].dy = 0.002367; global.dust[2].phase = 0.168780;
+  global.dust[3].sprite = Sprite(dust_fine);
+  global.dust[3].sprite.SetZ(-50); global.dust[3].x = 0.163889; global.dust[3].y = 0.878712; global.dust[3].dx = 0.016451; global.dust[3].dy = -0.003208; global.dust[3].phase = 0.353475;
+  global.dust[4].sprite = Sprite(dust_fine);
+  global.dust[4].sprite.SetZ(-50); global.dust[4].x = 0.704909; global.dust[4].y = 0.348430; global.dust[4].dx = -0.003134; global.dust[4].dy = 0.005897; global.dust[4].phase = 0.587041;
+  global.dust[5].sprite = Sprite(dust_fine);
+  global.dust[5].sprite.SetZ(-50); global.dust[5].x = 0.491734; global.dust[5].y = 0.199986; global.dust[5].dx = 0.015658; global.dust[5].dy = 0.003812; global.dust[5].phase = 0.825988;
+  global.dust[6].sprite = Sprite(dust_fine);
+  global.dust[6].sprite.SetZ(-50); global.dust[6].x = 0.735185; global.dust[6].y = 0.814686; global.dust[6].dx = -0.004972; global.dust[6].dy = -0.007549; global.dust[6].phase = 0.095187;
+  global.dust[7].sprite = Sprite(dust_fine);
+  global.dust[7].sprite.SetZ(-50); global.dust[7].x = 0.174385; global.dust[7].y = 0.636000; global.dust[7].dx = 0.016818; global.dust[7].dy = 0.006500; global.dust[7].phase = 0.878787;
+  global.dust[8].sprite = Sprite(dust_fine);
+  global.dust[8].sprite.SetZ(-50); global.dust[8].x = 0.408568; global.dust[8].y = 0.138547; global.dust[8].dx = -0.006172; global.dust[8].dy = 0.003758; global.dust[8].phase = 0.661603;
+  global.dust[9].sprite = Sprite(dust_fine);
+  global.dust[9].sprite.SetZ(-50); global.dust[9].x = 0.430841; global.dust[9].y = 0.781134; global.dust[9].dx = 0.013429; global.dust[9].dy = -0.009601; global.dust[9].phase = 0.282268;
+  global.dust[10].sprite = Sprite(dust_fine);
+  global.dust[10].sprite.SetZ(-50); global.dust[10].x = 0.664784; global.dust[10].y = 0.716491; global.dust[10].dx = -0.006062; global.dust[10].dy = 0.005277; global.dust[10].phase = 0.928656;
+  global.dust[11].sprite = Sprite(dust_fine);
+  global.dust[11].sprite.SetZ(-50); global.dust[11].x = 0.828697; global.dust[11].y = 0.837068; global.dust[11].dx = 0.011786; global.dust[11].dy = 0.008020; global.dust[11].phase = 0.358506;
+  global.dust[12].sprite = Sprite(dust_small);
+  global.dust[12].sprite.SetZ(-50); global.dust[12].x = 0.812727; global.dust[12].y = 0.104082; global.dust[12].dx = -0.003317; global.dust[12].dy = -0.005946; global.dust[12].phase = 0.354239;
+  global.dust[13].sprite = Sprite(dust_fine);
+  global.dust[13].sprite.SetZ(-50); global.dust[13].x = 0.262129; global.dust[13].y = 0.187353; global.dust[13].dx = 0.005126; global.dust[13].dy = 0.009377; global.dust[13].phase = 0.445518;
+  global.dust[14].sprite = Sprite(dust_fine);
+  global.dust[14].sprite.SetZ(-50); global.dust[14].x = 0.405079; global.dust[14].y = 0.551834; global.dust[14].dx = -0.004834; global.dust[14].dy = 0.002870; global.dust[14].phase = 0.631037;
+  global.dust[15].sprite = Sprite(dust_fine);
+  global.dust[15].sprite.SetZ(-50); global.dust[15].x = 0.309328; global.dust[15].y = 0.490755; global.dust[15].dx = 0.008646; global.dust[15].dy = -0.002673; global.dust[15].phase = 0.990419;
+  global.dust[16].sprite = Sprite(dust_fine);
+  global.dust[16].sprite.SetZ(-50); global.dust[16].x = 0.503666; global.dust[16].y = 0.473921; global.dust[16].dx = -0.013690; global.dust[16].dy = 0.007192; global.dust[16].phase = 0.765652;
+  global.dust[17].sprite = Sprite(dust_fine);
+  global.dust[17].sprite.SetZ(-50); global.dust[17].x = 0.141258; global.dust[17].y = 0.637536; global.dust[17].dx = 0.008323; global.dust[17].dy = 0.008264; global.dust[17].phase = 0.333282;
+  global.dust[18].sprite = Sprite(dust_fine);
+  global.dust[18].sprite.SetZ(-50); global.dust[18].x = 0.768150; global.dust[18].y = 0.068472; global.dust[18].dx = -0.013651; global.dust[18].dy = -0.006412; global.dust[18].phase = 0.498764;
+  global.dust[19].sprite = Sprite(dust_fine);
+  global.dust[19].sprite.SetZ(-50); global.dust[19].x = 0.615223; global.dust[19].y = 0.330850; global.dust[19].dx = 0.016537; global.dust[19].dy = 0.002407; global.dust[19].phase = 0.620742;
+  global.dust[20].sprite = Sprite(dust_fine);
+  global.dust[20].sprite.SetZ(-50); global.dust[20].x = 0.355123; global.dust[20].y = 0.733466; global.dust[20].dx = -0.011065; global.dust[20].dy = 0.006313; global.dust[20].phase = 0.319727;
+  global.dust[21].sprite = Sprite(dust_fine);
+  global.dust[21].sprite.SetZ(-50); global.dust[21].x = 0.968079; global.dust[21].y = 0.032902; global.dust[21].dx = 0.003993; global.dust[21].dy = -0.009948; global.dust[21].phase = 0.720435;
+  global.dust[22].sprite = Sprite(dust_fine);
+  global.dust[22].sprite.SetZ(-50); global.dust[22].x = 0.536910; global.dust[22].y = 0.913222; global.dust[22].dx = -0.013719; global.dust[22].dy = 0.004412; global.dust[22].phase = 0.086140;
+  global.dust[23].sprite = Sprite(dust_fine);
+  global.dust[23].sprite.SetZ(-50); global.dust[23].x = 0.617022; global.dust[23].y = 0.297762; global.dust[23].dx = 0.008587; global.dust[23].dy = 0.008752; global.dust[23].phase = 0.547176;
+  global.dust[24].sprite = Sprite(dust_small);
+  global.dust[24].sprite.SetZ(-50); global.dust[24].x = 0.428378; global.dust[24].y = 0.390328; global.dust[24].dx = -0.009524; global.dust[24].dy = -0.003615; global.dust[24].phase = 0.365466;
+  global.dust[25].sprite = Sprite(dust_fine);
+  global.dust[25].sprite.SetZ(-50); global.dust[25].x = 0.468584; global.dust[25].y = 0.711393; global.dust[25].dx = 0.014750; global.dust[25].dy = 0.009408; global.dust[25].phase = 0.267507;
+  global.dust[26].sprite = Sprite(dust_fine);
+  global.dust[26].sprite.SetZ(-50); global.dust[26].x = 0.854244; global.dust[26].y = 0.091072; global.dust[26].dx = -0.005889; global.dust[26].dy = 0.003005; global.dust[26].phase = 0.348789;
+  global.dust[27].sprite = Sprite(dust_fine);
+  global.dust[27].sprite.SetZ(-50); global.dust[27].x = 0.724374; global.dust[27].y = 0.890815; global.dust[27].dx = 0.003776; global.dust[27].dy = -0.009046; global.dust[27].phase = 0.493120;
+  global.dust[28].sprite = Sprite(dust_fine);
+  global.dust[28].sprite.SetZ(-50); global.dust[28].x = 0.605265; global.dust[28].y = 0.106888; global.dust[28].dx = -0.015573; global.dust[28].dy = 0.008766; global.dust[28].phase = 0.537339;
+  global.dust[29].sprite = Sprite(dust_fine);
+  global.dust[29].sprite.SetZ(-50); global.dust[29].x = 0.175277; global.dust[29].y = 0.466587; global.dust[29].dx = 0.015609; global.dust[29].dy = 0.009758; global.dust[29].phase = 0.107952;
+  global.dust[30].sprite = Sprite(dust_fine);
+  global.dust[30].sprite.SetZ(-50); global.dust[30].x = 0.244255; global.dust[30].y = 0.037553; global.dust[30].dx = -0.005382; global.dust[30].dy = -0.008096; global.dust[30].phase = 0.702006;
+  global.dust[31].sprite = Sprite(dust_fine);
+  global.dust[31].sprite.SetZ(-50); global.dust[31].x = 0.390576; global.dust[31].y = 0.970856; global.dust[31].dx = 0.016440; global.dust[31].dy = 0.004742; global.dust[31].phase = 0.551807;
+  global.dust[32].sprite = Sprite(dust_fine);
+  global.dust[32].sprite.SetZ(-50); global.dust[32].x = 0.352008; global.dust[32].y = 0.158839; global.dust[32].dx = -0.008840; global.dust[32].dy = 0.002190; global.dust[32].phase = 0.706078;
+  global.dust[33].sprite = Sprite(dust_fine);
+  global.dust[33].sprite.SetZ(-50); global.dust[33].x = 0.104963; global.dust[33].y = 0.677478; global.dust[33].dx = 0.003760; global.dust[33].dy = -0.003793; global.dust[33].phase = 0.626579;
+  global.dust[34].sprite = Sprite(dust_fine);
+  global.dust[34].sprite.SetZ(-50); global.dust[34].x = 0.303243; global.dust[34].y = 0.583020; global.dust[34].dx = -0.013777; global.dust[34].dy = 0.002959; global.dust[34].phase = 0.745800;
+  global.dust[35].sprite = Sprite(dust_fine);
+  global.dust[35].sprite.SetZ(-50); global.dust[35].x = 0.210124; global.dust[35].y = 0.674053; global.dust[35].dx = 0.011338; global.dust[35].dy = 0.009606; global.dust[35].phase = 0.423579;
+  global.dust[36].sprite = Sprite(dust_small);
+  global.dust[36].sprite.SetZ(-50); global.dust[36].x = 0.302351; global.dust[36].y = 0.281343; global.dust[36].dx = -0.009669; global.dust[36].dy = -0.003816; global.dust[36].phase = 0.673335;
+  global.dust[37].sprite = Sprite(dust_fine);
+  global.dust[37].sprite.SetZ(-50); global.dust[37].x = 0.305590; global.dust[37].y = 0.187017; global.dust[37].dx = 0.006612; global.dust[37].dy = 0.009865; global.dust[37].phase = 0.884418;
+  global.dust[38].sprite = Sprite(dust_fine);
+  global.dust[38].sprite.SetZ(-50); global.dust[38].x = 0.152678; global.dust[38].y = 0.584961; global.dust[38].dx = -0.013270; global.dust[38].dy = 0.007379; global.dust[38].phase = 0.739221;
+  global.dust[39].sprite = Sprite(dust_fine);
+  global.dust[39].sprite.SetZ(-50); global.dust[39].x = 0.221222; global.dust[39].y = 0.561606; global.dust[39].dx = 0.004404; global.dust[39].dy = -0.003373; global.dust[39].phase = 0.438612;
+  global.dust[40].sprite = Sprite(dust_fine);
+  global.dust[40].sprite.SetZ(-50); global.dust[40].x = 0.390138; global.dust[40].y = 0.846601; global.dust[40].dx = -0.015926; global.dust[40].dy = 0.002455; global.dust[40].phase = 0.143695;
+  global.dust[41].sprite = Sprite(dust_fine);
+  global.dust[41].sprite.SetZ(-50); global.dust[41].x = 0.515487; global.dust[41].y = 0.723432; global.dust[41].dx = 0.009267; global.dust[41].dy = 0.009212; global.dust[41].phase = 0.865764;
+  global.dust[42].sprite = Sprite(dust_fine);
+  global.dust[42].sprite.SetZ(-50); global.dust[42].x = 0.287918; global.dust[42].y = 0.846107; global.dust[42].dx = -0.012526; global.dust[42].dy = -0.003820; global.dust[42].phase = 0.171387;
+  global.dust[43].sprite = Sprite(dust_fine);
+  global.dust[43].sprite.SetZ(-50); global.dust[43].x = 0.372358; global.dust[43].y = 0.209080; global.dust[43].dx = 0.014890; global.dust[43].dy = 0.002370; global.dust[43].phase = 0.769966;
+  global.dust[44].sprite = Sprite(dust_fine);
+  global.dust[44].sprite.SetZ(-50); global.dust[44].x = 0.958830; global.dust[44].y = 0.579326; global.dust[44].dx = -0.009287; global.dust[44].dy = 0.007873; global.dust[44].phase = 0.960951;
+  global.dust[45].sprite = Sprite(dust_fine);
+  global.dust[45].sprite.SetZ(-50); global.dust[45].x = 0.678998; global.dust[45].y = 0.695473; global.dust[45].dx = 0.007482; global.dust[45].dy = -0.008032; global.dust[45].phase = 0.416856;
+  global.dust[46].sprite = Sprite(dust_fine);
+  global.dust[46].sprite.SetZ(-50); global.dust[46].x = 0.832668; global.dust[46].y = 0.541078; global.dust[46].dx = -0.016352; global.dust[46].dy = 0.005880; global.dust[46].phase = 0.102575;
+  global.dust[47].sprite = Sprite(dust_fine);
+  global.dust[47].sprite.SetZ(-50); global.dust[47].x = 0.582707; global.dust[47].y = 0.665231; global.dust[47].dx = 0.009047; global.dust[47].dy = 0.004782; global.dust[47].phase = 0.418907;
+  global.dust[48].sprite = Sprite(dust_small);
+  global.dust[48].sprite.SetZ(-50); global.dust[48].x = 0.548319; global.dust[48].y = 0.899780; global.dust[48].dx = -0.014107; global.dust[48].dy = -0.008671; global.dust[48].phase = 0.793156;
+  global.dust[49].sprite = Sprite(dust_fine);
+  global.dust[49].sprite.SetZ(-50); global.dust[49].x = 0.580270; global.dust[49].y = 0.241906; global.dust[49].dx = 0.010098; global.dust[49].dy = 0.004770; global.dust[49].phase = 0.209775;
+  global.dust[50].sprite = Sprite(dust_fine);
+  global.dust[50].sprite.SetZ(-50); global.dust[50].x = 0.418398; global.dust[50].y = 0.811085; global.dust[50].dx = -0.013258; global.dust[50].dy = 0.003975; global.dust[50].phase = 0.352155;
+  global.dust[51].sprite = Sprite(dust_fine);
+  global.dust[51].sprite.SetZ(-50); global.dust[51].x = 0.715121; global.dust[51].y = 0.898727; global.dust[51].dx = 0.008414; global.dust[51].dy = -0.003250; global.dust[51].phase = 0.403516;
+  global.dust[52].sprite = Sprite(dust_fine);
+  global.dust[52].sprite.SetZ(-50); global.dust[52].x = 0.025576; global.dust[52].y = 0.343045; global.dust[52].dx = -0.015525; global.dust[52].dy = 0.003533; global.dust[52].phase = 0.764622;
+  global.dust[53].sprite = Sprite(dust_fine);
+  global.dust[53].sprite.SetZ(-50); global.dust[53].x = 0.335541; global.dust[53].y = 0.473599; global.dust[53].dx = 0.011891; global.dust[53].dy = 0.005859; global.dust[53].phase = 0.140169;
+  global.dust[54].sprite = Sprite(dust_fine);
+  global.dust[54].sprite.SetZ(-50); global.dust[54].x = 0.368798; global.dust[54].y = 0.235052; global.dust[54].dx = -0.004253; global.dust[54].dy = -0.003562; global.dust[54].phase = 0.964214;
+  global.dust[55].sprite = Sprite(dust_fine);
+  global.dust[55].sprite.SetZ(-50); global.dust[55].x = 0.493997; global.dust[55].y = 0.972586; global.dust[55].dx = 0.007734; global.dust[55].dy = 0.004819; global.dust[55].phase = 0.636969;
+  global.dust[56].sprite = Sprite(dust_fine);
+  global.dust[56].sprite.SetZ(-50); global.dust[56].x = 0.539479; global.dust[56].y = 0.027179; global.dust[56].dx = -0.005128; global.dust[56].dy = 0.004766; global.dust[56].phase = 0.633784;
+  global.dust[57].sprite = Sprite(dust_fine);
+  global.dust[57].sprite.SetZ(-50); global.dust[57].x = 0.095028; global.dust[57].y = 0.125013; global.dust[57].dx = 0.008655; global.dust[57].dy = -0.009478; global.dust[57].phase = 0.347282;
+  global.dust[58].sprite = Sprite(dust_fine);
+  global.dust[58].sprite.SetZ(-50); global.dust[58].x = 0.903670; global.dust[58].y = 0.203602; global.dust[58].dx = -0.005129; global.dust[58].dy = 0.006053; global.dust[58].phase = 0.299421;
+  global.dust[59].sprite = Sprite(dust_fine);
+  global.dust[59].sprite.SetZ(-50); global.dust[59].x = 0.747310; global.dust[59].y = 0.082009; global.dust[59].dx = 0.011507; global.dust[59].dy = 0.010006; global.dust[59].phase = 0.805122;
+  global.dust[60].sprite = Sprite(dust_small);
+  global.dust[60].sprite.SetZ(-50); global.dust[60].x = 0.926809; global.dust[60].y = 0.796287; global.dust[60].dx = -0.004919; global.dust[60].dy = -0.008015; global.dust[60].phase = 0.650077;
+  global.dust[61].sprite = Sprite(dust_fine);
+  global.dust[61].sprite.SetZ(-50); global.dust[61].x = 0.369860; global.dust[61].y = 0.170694; global.dust[61].dx = 0.003889; global.dust[61].dy = 0.010251; global.dust[61].phase = 0.307648;
+  global.dust[62].sprite = Sprite(dust_fine);
+  global.dust[62].sprite.SetZ(-50); global.dust[62].x = 0.781306; global.dust[62].y = 0.348869; global.dust[62].dx = -0.016386; global.dust[62].dy = 0.004291; global.dust[62].phase = 0.641468;
+  global.dust[63].sprite = Sprite(dust_fine);
+  global.dust[63].sprite.SetZ(-50); global.dust[63].x = 0.281151; global.dust[63].y = 0.253946; global.dust[63].dx = 0.008529; global.dust[63].dy = -0.008471; global.dust[63].phase = 0.110739;
+  global.dust[64].sprite = Sprite(dust_fine);
+  global.dust[64].sprite.SetZ(-50); global.dust[64].x = 0.783565; global.dust[64].y = 0.894349; global.dust[64].dx = -0.011905; global.dust[64].dy = 0.004752; global.dust[64].phase = 0.101870;
+  global.dust[65].sprite = Sprite(dust_fine);
+  global.dust[65].sprite.SetZ(-50); global.dust[65].x = 0.233298; global.dust[65].y = 0.319794; global.dust[65].dx = 0.008152; global.dust[65].dy = 0.003596; global.dust[65].phase = 0.473342;
+  global.dust[66].sprite = Sprite(dust_fine);
+  global.dust[66].sprite.SetZ(-50); global.dust[66].x = 0.670007; global.dust[66].y = 0.725403; global.dust[66].dx = -0.016277; global.dust[66].dy = -0.002448; global.dust[66].phase = 0.182039;
+  global.dust[67].sprite = Sprite(dust_fine);
+  global.dust[67].sprite.SetZ(-50); global.dust[67].x = 0.359164; global.dust[67].y = 0.248346; global.dust[67].dx = 0.004149; global.dust[67].dy = 0.008327; global.dust[67].phase = 0.785573;
+  global.dust[68].sprite = Sprite(dust_fine);
+  global.dust[68].sprite.SetZ(-50); global.dust[68].x = 0.541804; global.dust[68].y = 0.969099; global.dust[68].dx = -0.005570; global.dust[68].dy = 0.010701; global.dust[68].phase = 0.880455;
+  global.dust[69].sprite = Sprite(dust_fine);
+  global.dust[69].sprite.SetZ(-50); global.dust[69].x = 0.042379; global.dust[69].y = 0.725637; global.dust[69].dx = 0.014349; global.dust[69].dy = -0.010204; global.dust[69].phase = 0.063671;
+  global.dust[70].sprite = Sprite(dust_fine);
+  global.dust[70].sprite.SetZ(-50); global.dust[70].x = 0.578103; global.dust[70].y = 0.856705; global.dust[70].dx = -0.010040; global.dust[70].dy = 0.004574; global.dust[70].phase = 0.227317;
+  global.dust[71].sprite = Sprite(dust_fine);
+  global.dust[71].sprite.SetZ(-50); global.dust[71].x = 0.149803; global.dust[71].y = 0.090754; global.dust[71].dx = 0.004463; global.dust[71].dy = 0.002708; global.dust[71].phase = 0.506213;
+  global.dust[72].sprite = Sprite(dust_small);
+  global.dust[72].sprite.SetZ(-50); global.dust[72].x = 0.093436; global.dust[72].y = 0.905162; global.dust[72].dx = -0.011306; global.dust[72].dy = -0.009936; global.dust[72].phase = 0.047576;
+  global.dust[73].sprite = Sprite(dust_fine);
+  global.dust[73].sprite.SetZ(-50); global.dust[73].x = 0.349099; global.dust[73].y = 0.472940; global.dust[73].dx = 0.014286; global.dust[73].dy = 0.009168; global.dust[73].phase = 0.946844;
+  global.dust[74].sprite = Sprite(dust_fine);
+  global.dust[74].sprite.SetZ(-50); global.dust[74].x = 0.794451; global.dust[74].y = 0.637718; global.dust[74].dx = -0.008189; global.dust[74].dy = 0.009733; global.dust[74].phase = 0.346434;
+  global.dust[75].sprite = Sprite(dust_fine);
+  global.dust[75].sprite.SetZ(-50); global.dust[75].x = 0.535747; global.dust[75].y = 0.470318; global.dust[75].dx = 0.008888; global.dust[75].dy = -0.007057; global.dust[75].phase = 0.135539;
+  global.dust[76].sprite = Sprite(dust_fine);
+  global.dust[76].sprite.SetZ(-50); global.dust[76].x = 0.682946; global.dust[76].y = 0.696044; global.dust[76].dx = -0.004711; global.dust[76].dy = 0.002596; global.dust[76].phase = 0.032514;
+  global.dust[77].sprite = Sprite(dust_fine);
+  global.dust[77].sprite.SetZ(-50); global.dust[77].x = 0.130477; global.dust[77].y = 0.421536; global.dust[77].dx = 0.011071; global.dust[77].dy = 0.010979; global.dust[77].phase = 0.931500;
+  global.dust[78].sprite = Sprite(dust_fine);
+  global.dust[78].sprite.SetZ(-50); global.dust[78].x = 0.834062; global.dust[78].y = 0.224799; global.dust[78].dx = -0.015976; global.dust[78].dy = -0.006947; global.dust[78].phase = 0.433589;
+  global.dust[79].sprite = Sprite(dust_fine);
+  global.dust[79].sprite.SetZ(-50); global.dust[79].x = 0.919473; global.dust[79].y = 0.435744; global.dust[79].dx = 0.011889; global.dust[79].dy = 0.005381; global.dust[79].phase = 0.503957;
+  global.dust[80].sprite = Sprite(dust_fine);
+  global.dust[80].sprite.SetZ(-50); global.dust[80].x = 0.283565; global.dust[80].y = 0.755424; global.dust[80].dx = -0.006980; global.dust[80].dy = 0.004404; global.dust[80].phase = 0.708620;
+  global.dust[81].sprite = Sprite(dust_fine);
+  global.dust[81].sprite.SetZ(-50); global.dust[81].x = 0.382735; global.dust[81].y = 0.335339; global.dust[81].dx = 0.007481; global.dust[81].dy = -0.003251; global.dust[81].phase = 0.762024;
+  global.dust[82].sprite = Sprite(dust_fine);
+  global.dust[82].sprite.SetZ(-50); global.dust[82].x = 0.466588; global.dust[82].y = 0.374663; global.dust[82].dx = -0.013451; global.dust[82].dy = 0.008197; global.dust[82].phase = 0.577925;
+  global.dust[83].sprite = Sprite(dust_fine);
+  global.dust[83].sprite.SetZ(-50); global.dust[83].x = 0.116281; global.dust[83].y = 0.635580; global.dust[83].dx = 0.014849; global.dust[83].dy = 0.005132; global.dust[83].phase = 0.155586;
+  global.dust[84].sprite = Sprite(dust_small);
+  global.dust[84].sprite.SetZ(-50); global.dust[84].x = 0.257841; global.dust[84].y = 0.863777; global.dust[84].dx = -0.009645; global.dust[84].dy = -0.009978; global.dust[84].phase = 0.303647;
+  global.dust[85].sprite = Sprite(dust_fine);
+  global.dust[85].sprite.SetZ(-50); global.dust[85].x = 0.859772; global.dust[85].y = 0.944766; global.dust[85].dx = 0.011948; global.dust[85].dy = 0.002101; global.dust[85].phase = 0.228362;
+  global.dust[86].sprite = Sprite(dust_fine);
+  global.dust[86].sprite.SetZ(-50); global.dust[86].x = 0.140357; global.dust[86].y = 0.148554; global.dust[86].dx = -0.010234; global.dust[86].dy = 0.008952; global.dust[86].phase = 0.508508;
+  global.dust[87].sprite = Sprite(dust_fine);
+  global.dust[87].sprite.SetZ(-50); global.dust[87].x = 0.455151; global.dust[87].y = 0.133408; global.dust[87].dx = 0.004024; global.dust[87].dy = -0.010624; global.dust[87].phase = 0.501978;
+  global.dust[88].sprite = Sprite(dust_fine);
+  global.dust[88].sprite.SetZ(-50); global.dust[88].x = 0.637616; global.dust[88].y = 0.541423; global.dust[88].dx = -0.015177; global.dust[88].dy = 0.005046; global.dust[88].phase = 0.038448;
+  global.dust[89].sprite = Sprite(dust_fine);
+  global.dust[89].sprite.SetZ(-50); global.dust[89].x = 0.237377; global.dust[89].y = 0.900194; global.dust[89].dx = 0.007181; global.dust[89].dy = 0.006065; global.dust[89].phase = 0.644543;
+  global.dust[90].sprite = Sprite(dust_fine);
+  global.dust[90].sprite.SetZ(-50); global.dust[90].x = 0.518736; global.dust[90].y = 0.919388; global.dust[90].dx = -0.012694; global.dust[90].dy = -0.003369; global.dust[90].phase = 0.576258;
+  global.dust[91].sprite = Sprite(dust_fine);
+  global.dust[91].sprite.SetZ(-50); global.dust[91].x = 0.548133; global.dust[91].y = 0.928212; global.dust[91].dx = 0.006761; global.dust[91].dy = 0.006693; global.dust[91].phase = 0.358093;
+  global.dust[92].sprite = Sprite(dust_fine);
+  global.dust[92].sprite.SetZ(-50); global.dust[92].x = 0.339148; global.dust[92].y = 0.309362; global.dust[92].dx = -0.016471; global.dust[92].dy = 0.007623; global.dust[92].phase = 0.597052;
+  global.dust[93].sprite = Sprite(dust_fine);
+  global.dust[93].sprite.SetZ(-50); global.dust[93].x = 0.887853; global.dust[93].y = 0.231976; global.dust[93].dx = 0.010963; global.dust[93].dy = -0.003582; global.dust[93].phase = 0.892856;
+  global.dust[94].sprite = Sprite(dust_fine);
+  global.dust[94].sprite.SetZ(-50); global.dust[94].x = 0.907713; global.dust[94].y = 0.170735; global.dust[94].dx = -0.009634; global.dust[94].dy = 0.007591; global.dust[94].phase = 0.458651;
+  global.dust[95].sprite = Sprite(dust_fine);
+  global.dust[95].sprite.SetZ(-50); global.dust[95].x = 0.278842; global.dust[95].y = 0.857079; global.dust[95].dx = 0.014919; global.dust[95].dy = 0.008292; global.dust[95].phase = 0.448502;
+}
+dust_init();
+fun dust_refresh() {
+  global.state.dustTick = global.state.dustTick + 1;
+  if (global.state.dustTick >= 400) global.state.dustTick = 0;
+  for (i = 0; i < 96; i++) {
+    f = global.state.dustTick / 400 + global.dust[i].phase;
+    if (f >= 1) f = f - 1;
+    // Triangle wave avoids trigonometry dependencies in Plymouth script.
+    v = 1 - Math.Abs(2 * f - 1);
+    global.dust[i].sprite.SetX((global.dust[i].x + global.dust[i].dx * v) * global.state.w);
+    global.dust[i].sprite.SetY((global.dust[i].y + global.dust[i].dy * v) * global.state.h);
+    global.dust[i].sprite.SetOpacity(0.35 + 0.45 * v);
+  }
+}
+fun layout() {
+  bw = Window.GetWidth(); bh = Window.GetHeight();
+  if (bw == global.state.w && bh == global.state.h) return;
+  global.state.w = bw; global.state.h = bh;
+  scale = Math.Max(bw / bg_image.GetWidth(), bh / bg_image.GetHeight());
+  scaled_background = bg_image.Scale(Math.Int(bg_image.GetWidth() * scale), Math.Int(bg_image.GetHeight() * scale));
+  bg_sprite.SetImage(scaled_background);
+  bg_sprite.SetPosition((bw - scaled_background.GetWidth()) / 2, (bh - scaled_background.GetHeight()) / 2, -100);
+  global.state.scale = Math.Min(bw / 1600, bh / 900);
+  global.state.frame = -1;
+  global.state.orbitIndex = -1;
+  plate = orbit_plate.Scale(Math.Max(1,Math.Int(orbit_plate.GetWidth()*global.state.scale)),Math.Max(1,Math.Int(orbit_plate.GetHeight()*global.state.scale)));
+  global.orbit_panel.SetImage(plate);
+  global.orbit_panel.SetX((bw-plate.GetWidth())/2);
+  global.orbit_panel.SetY((bh-plate.GetHeight())/2);
+  label = Image.Text("ARGUS // INITIALIZING", 1.0, 0.47, 0.0);
+  global.startup_label.SetImage(label);
+  global.startup_label.SetX((bw-label.GetWidth())/2);
+  global.startup_label.SetY((bh-plate.GetHeight())/2+Math.Int(24*global.state.scale));
+}
+fun render_frame(index) {
+  if (index == global.state.frame) return;
+  name = "particle-" + index + ".png";
+  if (index < 10) name = "particle-0" + index + ".png";
+  image = Image(name);
+  image = image.Scale(Math.Max(1,Math.Int(image.GetWidth() * global.state.scale)), Math.Max(1,Math.Int(image.GetHeight() * global.state.scale)));
+  particle_sprite.SetImage(image);
+  particle_sprite.SetX((global.state.w - image.GetWidth()) / 2);
+  particle_sprite.SetY((global.state.h - image.GetHeight()) / 2);
+  global.state.frame = index;
+}
+fun progress_callback(duration, progress) {
+  if (Plymouth.GetMode() == "shutdown") global.state.target = Math.Clamp(1 - progress,0,1);
+  else global.state.target = Math.Max(global.state.target,Math.Clamp(progress,0,1));
+}
+fun orbit_refresh() {
+  global.state.orbitTick = global.state.orbitTick + 1;
+  if (global.state.orbitTick >= 448) global.state.orbitTick = 0;
+  index = Math.Int(global.state.orbitTick / 7);
+  if (index != global.state.orbitIndex) {
+    name = "orbit-" + index + ".png";
+    if (index < 10) name = "orbit-0" + index + ".png";
+    light = Image(name);
+    light = light.Scale(Math.Max(1,Math.Int(light.GetWidth()*global.state.scale)),Math.Max(1,Math.Int(light.GetHeight()*global.state.scale)));
+    global.orbit_light.SetImage(light);
+    global.orbit_light.SetX((global.state.w-light.GetWidth())/2);
+    global.orbit_light.SetY((global.state.h-light.GetHeight())/2);
+    global.state.orbitIndex = index;
+  }
+  if (global.state.shown < 0.12 && Plymouth.GetMode() != "shutdown") global.startup_label.SetOpacity(1);
+  else global.startup_label.SetOpacity(0);
+}
+fun refresh() {
+  layout();
+  dust_refresh();
+  orbit_refresh();
+  // Smooth transitions between reported progress values without inventing progress.
+  delta = global.state.target - global.state.shown;
+  if (Math.Abs(delta) < 0.0125) global.state.shown = global.state.target;
+  else global.state.shown = global.state.shown + delta * 0.23;
+  render_frame(Math.Int(Math.Clamp(global.state.shown,0,1) * 80 + 0.0001));
+}
+if (Plymouth.GetMode() == "shutdown") { global.state.shown = 1; global.state.target = 1; }
+Plymouth.SetBootProgressFunction(progress_callback);
+Plymouth.SetRefreshFunction(refresh);
+refresh();
+
+// Keep encrypted-disk and emergency prompts visible instead of hiding them.
+fun password_callback(prompt, bulletCount) {
+  question_image = Image.Text(prompt, 0.9, 0.9, 0.9);
+  question_sprite.SetImage(question_image);
+  question_sprite.SetOpacity(1);
+  question_sprite.SetX((Window.GetWidth() - question_image.GetWidth()) / 2);
+  question_sprite.SetY(Window.GetHeight() * 0.84);
+  secret_image = Image.Text("PASSWORD  [" + bulletCount + " characters]", 0.8, 0.8, 0.8);
+  secret_sprite.SetImage(secret_image);
+  secret_sprite.SetOpacity(1);
+  secret_sprite.SetX((Window.GetWidth() - secret_image.GetWidth()) / 2);
+  secret_sprite.SetY(Window.GetHeight() * 0.90);
+}
+fun question_callback(prompt, entry) {
+  question_image = Image.Text(prompt, 0.9, 0.9, 0.9);
+  question_sprite.SetImage(question_image);
+  question_sprite.SetOpacity(1);
+  question_sprite.SetX((Window.GetWidth() - question_image.GetWidth()) / 2);
+  question_sprite.SetY(Window.GetHeight() * 0.84);
+  secret_image = Image.Text(entry, 0.9, 0.9, 0.9);
+  secret_sprite.SetImage(secret_image);
+  secret_sprite.SetOpacity(1);
+  secret_sprite.SetX((Window.GetWidth() - secret_image.GetWidth()) / 2);
+  secret_sprite.SetY(Window.GetHeight() * 0.90);
+}
+fun normal_callback() {
+  question_sprite.SetOpacity(0);
+  secret_sprite.SetOpacity(0);
+}
+fun message_callback(text) {
+  message_image = Image.Text(text, 0.85, 0.85, 0.85);
+  message_sprite.SetImage(message_image);
+  message_sprite.SetX((Window.GetWidth() - message_image.GetWidth()) / 2);
+  message_sprite.SetY(Window.GetHeight() * 0.93);
+}
+Plymouth.SetDisplayPasswordFunction(password_callback);
+Plymouth.SetDisplayQuestionFunction(question_callback);
+Plymouth.SetDisplayNormalFunction(normal_callback);
+Plymouth.SetMessageFunction(message_callback);

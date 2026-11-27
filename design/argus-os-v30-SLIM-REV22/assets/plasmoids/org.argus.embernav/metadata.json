@@ -1,0 +1,5 @@
+{
+  "KPlugin": {"Id":"org.argus.embernav","Name":"ARGUS Ember Navigation","Description":"Ember launcher strip with real application actions","Category":"Application Launchers","Icon":"utilities-terminal","Version":"30.19","License":"GPL-3.0-or-later"},
+  "KPackageStructure":"Plasma/Applet",
+  "X-Plasma-API-Minimum-Version":"6.0"
+}

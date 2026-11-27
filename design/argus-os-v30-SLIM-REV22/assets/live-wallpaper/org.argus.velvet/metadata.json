@@ -1,0 +1,12 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Id": "org.argus.velvet",
+    "Name": "ARGUS Living Black Velvet",
+    "Description": "1366x768 / 64 FPS graphite particles, static fallback",
+    "Version": "30.10",
+    "Icon": "preferences-desktop-wallpaper",
+    "License": "GPL-3.0-or-later"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0"
+}

@@ -1,0 +1,8 @@
+    // ARGUS REV15 cosmetic overlay: no input handlers, no containment changes.
+    ArgusOrbitEdge {
+        anchors.fill: floatingTranslucentItem
+        bevel: 7
+        z: 1
+        visible: root.visible && floatingTranslucentItem.imagePath !== ""
+        strength: 0.85
+    }

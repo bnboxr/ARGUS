@@ -1,0 +1,21 @@
+        // ARGUS REV15 cosmetic overlay: full-screen BOXCUT frame, native clock and authentication retained.
+        ArgusOrbitEdge {
+            anchors.fill: parent
+            anchors.margins: Math.min(26, Math.min(parent.width, parent.height) / 24)
+            bevel: 18
+            strength: lockScreenRoot.uiVisible ? 1.0 : 0.65
+            waveEnabled: true
+            baseStroke: true
+            motionEnabled: lockScreenRoot.visible
+        }
+        // Decorative only: no input handlers, no replacement of password field or its accessibility.
+        ArgusOrbitEdge {
+            parent: mainBlock.mainPasswordBox
+            anchors.fill: parent
+            z: 2
+            bevel: 4
+            strength: parent && parent.activeFocus ? 0.9 : 0.4
+            baseStroke: true
+            motionEnabled: false
+            visible: !!parent && lockScreenRoot.uiVisible && parent.visible
+        }

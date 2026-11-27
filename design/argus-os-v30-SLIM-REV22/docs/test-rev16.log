@@ -1,0 +1,40 @@
+................/mnt/data/rev16-work/argus-os-v30-SLIM-REV16/tests/test_rev14.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertEqual(im.mode,'RGBA');self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+................
+----------------------------------------------------------------------
+Ran 32 tests in 0.072s
+
+OK
+...
+----------------------------------------------------------------------
+Ran 3 tests in 3.070s
+
+OK
+PREFLIGHT OK: 2 unique themes; no GRUB/KWin/panels changes
+STAGED: Plymouth30 + SDDM30 assets only. GRUB unchanged by this operation.
+VERIFIED: staged assets; script-state SDDM= False Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED: local SDDM [Theme] Current=obsidian-forge-30. Previous file saved; no service restarted.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED Plymouth V30; previous theme saved: text
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpzadj02b8/usr/share/plymouth/themes/obsidian-forge-30
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpzadj02b8/usr/share/plymouth/themes/obsidian-forge-30
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: REV7 upgraded. Previous assets/state: /tmp/tmpzadj02b8/var/lib/obsidian-forge-30/rev7-backup-7vezsi7d
+....
+----------------------------------------------------------------------
+Ran 4 tests in 0.592s
+
+OK
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.

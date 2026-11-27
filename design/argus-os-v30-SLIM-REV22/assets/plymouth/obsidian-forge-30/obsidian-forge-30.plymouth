@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=ARGUS SLIM 30
+Description=Neutral graphite faceted splash aligned with ARGUS GRUB 30
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/obsidian-forge-30
+ScriptFile=/usr/share/plymouth/themes/obsidian-forge-30/obsidian-forge-30.script

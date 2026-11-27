@@ -1,0 +1,7 @@
+.../tmp/rev20/argus-os-v30-SLIM-REV19/tests/test_rev17.py:14: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  with Image.open(R/p) as im:self.assertTrue(any(r>g>b and a>128 for r,g,b,a in im.convert('RGBA').getdata()))
+..
+----------------------------------------------------------------------
+Ran 5 tests in 0.038s
+
+OK

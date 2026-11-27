@@ -1,0 +1,9 @@
+QTabWidget::tab-bar { alignment: left; }
+QTabBar { background: transparent; qproperty-drawBase: 0; qproperty-expanding: 0; }
+QTabBar::tab { color:#bdbdbd; height:20px; min-width:110px; max-width:245px; padding:0px 4px; margin:0px; border-style:solid; border-color:transparent; border-width:3px 22px 1px 22px; background:transparent; border-image:url("{idle}") 3 22 1 22 stretch stretch; }
+QTabBar::tab:selected { color:#ffab58; border-image:url("{active}") 3 22 1 22 stretch stretch; }
+QTabBar::tab:hover:!selected { color:#ff9b3e; border-image:url("{hover}") 3 22 1 22 stretch stretch; }
+QTabWidget::pane { border:0px; background:transparent; }
+QTabBar::close-button { width:13px; height:13px; subcontrol-position:right; }
+QTabWidget QToolButton { border:0; padding:5px; background:transparent; color:#dddddd; }
+QTabWidget QToolButton:hover { background:#262626; }

@@ -1,0 +1,10 @@
+/tmp/rev20/argus-os-v30-SLIM-REV19/tests/test_rev20.py:13: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/rev20/argus-os-v30-SLIM-REV19/grub/obsidian-os-v30-GRUB-SLIM/grub/obsidian-black-grub-30/background.png'>
+  self.assertEqual(Image.open(G/'background.png').size,(1920,1080))
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.../tmp/rev20/argus-os-v30-SLIM-REV19/tests/test_rev20.py:18: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(any(r>g>b and a>200 for r,g,b,a in im.getdata()))
+.
+----------------------------------------------------------------------
+Ran 4 tests in 0.073s
+
+OK

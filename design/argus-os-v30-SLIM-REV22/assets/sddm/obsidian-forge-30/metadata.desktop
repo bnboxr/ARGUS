@@ -1,0 +1,12 @@
+[SddmGreeterTheme]
+Name=ARGUS EMBER 30
+Description=Faceted neutral-black SDDM greeter aligned with GRUB 30
+Author=ARGUS
+Type=sddm-theme
+Version=1.0
+Website=
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=obsidian-forge-30
+Theme-API=2.0
+QtVersion=6

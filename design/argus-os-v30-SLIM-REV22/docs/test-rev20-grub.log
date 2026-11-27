@@ -1,0 +1,80 @@
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 0.231s
+
+OK
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+ENABLED V30 GRUB theme only. Verify visually at next reboot.
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+FILES VERIFIED; enabled according to installer state: True
+Real GRUB screen still requires a boot-time check
+RESTORED: removed V30 selection and regenerated original GRUB configuration
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+V30 GRUB assets removed. Boot entries and other themes untouched.
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+ENABLED V30 GRUB theme only. Verify visually at next reboot.
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+PREFLIGHT OK: stage can copy GRUB resources, without activating theme
+STAGED GRUB V30: files installed, boot configuration unchanged
+FILES VERIFIED; enabled according to installer state: False
+Real GRUB screen still requires a boot-time check
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+ACTIVAT: GRUB V30 este selectat în grub.cfg, iar meniul conține intrări de boot
+Aspectul trebuie verificat la repornire; această verificare nu simulează firmware-ul
+GRUB V30.2 VERIFIED: selecție activă în grub.cfg și configurații intacte
+RESTORED: toate fișierele originale au fost puse la loc și GRUB regenerat
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+PREFLIGHT OK: tema V30 staged; vor fi salvate configurațiile originale
+  etc/default/grub: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/kali-themes.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zz-obsidian-theme.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-graphite-v9.cfg: 1 definiții vor fi neutralizate cu backup
+  etc/default/grub.d/zzzz-obsidian-unified.cfg: 1 definiții vor fi neutralizate cu backup
+  /etc/default/grub: selecția V30 va fi scrisă
+  /boot/grub/grub.cfg: backup înainte de regenerare
+ACTIVAT: GRUB V30 este selectat în grub.cfg, iar meniul conține intrări de boot
+Aspectul trebuie verificat la repornire; această verificare nu simulează firmware-ul

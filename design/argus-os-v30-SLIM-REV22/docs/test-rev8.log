@@ -1,0 +1,86 @@
+../mnt/data/rev8-work/argus-os-v30-SLIM-REV8/tests/test_boot.py:17: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b in im.getdata()),str(p))
+............/mnt/data/rev8-work/argus-os-v30-SLIM-REV8/tests/test_desktop.py:38: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+............Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel opacity restored. No panel/widget changes.
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+APLICAT: două panouri fixe (ID 2 jos + ID 23 sus). Niciun panou/widget nou.
+VERIFICAT: ID 2 și 23 sunt fixe și nu sunt duplicate active pe aceleași margini
+Dimensiunea și grafica iconurilor nu au fost modificate
+RESTAURAT: modurile anterioare de ascundere. Backup Plasma păstrat: /tmp/tmptn7ucg91/state/plasma-appletsrc.before
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+RESTAURAT: modurile anterioare de ascundere. Backup Plasma păstrat: /tmp/tmpd8i3i76o/state/plasma-appletsrc.before
+PREFLIGHT: exact panourile 2 jos și 23 sus; fără dubluri pe aceste margini
+  ID 2: hide=autohide, înălțime 44 px, widgeturi: 1
+  ID 23: hide=autohide, înălțime 44 px, widgeturi: 1
+APLICAT: două panouri fixe (ID 2 jos + ID 23 sus). Niciun panou/widget nou.
+PREFLIGHT OK: 2 unique themes; no GRUB/KWin/panels changes
+STAGED: Plymouth30 + SDDM30 assets only. GRUB unchanged by this operation.
+VERIFIED: staged assets; script-state SDDM= False Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED: local SDDM [Theme] Current=obsidian-forge-30. Previous file saved; no service restarted.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED Plymouth V30; previous theme saved: text
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmp_g7_cn1n/usr/share/sddm/themes/obsidian-forge-30
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmp_g7_cn1n/usr/share/sddm/themes/obsidian-forge-30
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: REV4 upgraded. Previous assets/state: /tmp/tmp_g7_cn1n/var/lib/obsidian-forge-30/rev4-backup-8_qc36r6
+................SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+Integration backups: /tmp/tmpbophke8j/.local/state/obsidian-argus-integration/rev4-vlgqekqb
+TerminalApplication: /tmp/tmpbophke8j/.local/opt/obsidian-argus-30/bin/argus-glass
+TerminalService: obsidian-argus.desktop
+KDE/XDG files and Dolphin action verified; global hotkey and live launch must be checked in Plasma.
+TerminalApplication: /tmp/tmpbophke8j/.local/opt/obsidian-argus-30/bin/argus-glass
+TerminalService: obsidian-argus.desktop
+KDE/XDG files and Dolphin action verified; global hotkey and live launch must be checked in Plasma.
+PREFLIGHT OK: 2 unique themes; no GRUB/KWin/panels changes
+STAGED: Plymouth30 + SDDM30 assets only. GRUB unchanged by this operation.
+VERIFIED: staged assets; script-state SDDM= False Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED: local SDDM [Theme] Current=obsidian-forge-30. Previous file saved; no service restarted.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= text
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+ENABLED Plymouth V30; previous theme saved: text
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpnji_6kfd/usr/share/plymouth/themes/obsidian-forge-30
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: 1 asset groups need upgrade
+   /tmp/tmpnji_6kfd/usr/share/plymouth/themes/obsidian-forge-30
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.
+SDDM/Plymouth: REV7 upgraded. Previous assets/state: /tmp/tmpnji_6kfd/var/lib/obsidian-forge-30/rev7-backup-ttw7wsc3
+............./mnt/data/rev8-work/argus-os-v30-SLIM-REV8/tests/test_slim_rev3.py:13: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+.........
+----------------------------------------------------------------------
+Ran 64 tests in 26.094s
+
+OK
+SDDM selection unchanged; test greeter before logout. Plymouth: if already selected, rebuild initramfs separately after checking theme. Do not reboot if rebuilding fails.
+VERIFIED: staged assets; script-state SDDM= True Plymouth= obsidian-forge-30
+This is not a live greeter, Plymouth animation or lockscreen rendering test.

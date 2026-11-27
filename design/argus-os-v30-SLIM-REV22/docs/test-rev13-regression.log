@@ -1,0 +1,60 @@
+test_aurorae_real_alpha_and_mask (test_glass.Glass.test_aurorae_real_alpha_and_mask) ... ok
+test_kvantum_and_sddm_material (test_glass.Glass.test_kvantum_and_sddm_material) ... ok
+test_panel_mode_only (test_glass.Glass.test_panel_mode_only) ... ok
+test_panel_opacity_and_fallback (test_glass.Glass.test_panel_opacity_and_fallback) ... ok
+test_panel_rejects_changed_opacity (test_glass.Glass.test_panel_rejects_changed_opacity) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.050s
+
+OK
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel modes verified: {'2': 'translucent', '23': 'translucent'} ; no visual verification
+Panel opacity restored. No panel/widget changes.
+test_common_backdrop (test_slim_rev3.SlimRev3.test_common_backdrop) ... ok
+test_grub_selection_light_only (test_slim_rev3.SlimRev3.test_grub_selection_light_only) ... ok
+test_plymouth_wordmark_progress (test_slim_rev3.SlimRev3.test_plymouth_wordmark_progress) ... ok
+test_sddm_single_card (test_slim_rev3.SlimRev3.test_sddm_single_card) ... ok
+test_shared_material (test_slim_rev3.SlimRev3.test_shared_material) ... /mnt/data/rev13-work/argus-os-v30-SLIM-REV13/tests/test_slim_rev3.py:13: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  self.assertTrue(all(r==g==b for r,g,b,a in im.getdata()))
+ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.045s
+
+OK
+test_common_static_frame (test_rev8.Rev8.test_common_static_frame) ... ok
+test_native_plugin (test_rev8.Rev8.test_native_plugin) ... ok
+test_plymouth_dust_and_real_progress (test_rev8.Rev8.test_plymouth_dust_and_real_progress) ... ok
+test_shell_client_transparent (test_rev8.Rev8.test_shell_client_transparent) ... ok
+test_video (test_rev8.Rev8.test_video) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.457s
+
+OK
+test_blur_queues_without_capability (test_rev9.Rev9.test_blur_queues_without_capability) ... ok
+test_hardware_probe_rejects_missing_profile_and_failing_decode (test_rev9.Rev9.test_hardware_probe_rejects_missing_profile_and_failing_decode) ... ok
+test_i965_selected_only_after_actual_decode (test_rev9.Rev9.test_i965_selected_only_after_actual_decode) ... ok
+test_managed_idempotence (test_rev9.Rev9.test_managed_idempotence) ... ok
+test_native_video_profile_and_frames (test_rev9.Rev9.test_native_video_profile_and_frames) ... ok
+test_profile_strings_and_unmanaged_conflict (test_rev9.Rev9.test_profile_strings_and_unmanaged_conflict) ... ok
+test_wallpaper_transaction (test_rev9.Rev9.test_wallpaper_transaction) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.133s
+
+OK
+Previous profile: /tmp/tmpg817ove5/argus-profile-backup-k25ouqha
+Previous wallpaper plugin: /tmp/tmp990lc7y3/state/rev9-plugin-lrteo7z_/plugin
+Installed ARGUS Living Black Velvet: /tmp/tmp990lc7y3/dest
+Wallpaper plugin already installed
+test_install_sets_default_and_restore (test_terminal_integration.Terminal.test_install_sets_default_and_restore) ... ok
+test_native_defaults (test_terminal_integration.Terminal.test_native_defaults) ... ok
+test_shell_installers_parse (test_terminal_integration.Terminal.test_shell_installers_parse) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 3.291s
+
+OK
