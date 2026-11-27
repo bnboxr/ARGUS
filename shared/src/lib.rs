@@ -13,7 +13,9 @@
 
 pub mod bootinfo;
 pub mod bootmenu;
+pub mod ember;
 pub mod fbcon;
+pub mod paint;
 pub mod font8x16;
 pub mod screen;
 pub mod serial;

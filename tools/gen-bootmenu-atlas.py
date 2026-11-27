@@ -39,19 +39,28 @@ import tempfile
 
 FONT_REGULAR = "/usr/share/fonts/truetype/freefont/FreeSans.ttf"
 FONT_BOLD = "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"
+# The EMBER theme names "Unifont Regular 16", a monospace bitmap face this
+# loader does not ship. DejaVu Sans Mono is its stand-in: same shape class, and
+# the renderer re-spaces it to the reference's advance-to-cap ratio anyway.
+FONT_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
 
 # Every style the boot menu draws, from spec §3. `cap` is the measured ink height
 # of the reference's capitals; `ratio` is the reference's advance ÷ cap, which the
 # renderer uses for tracking (it is the one number that survives a face change).
 STYLES = [
-    # name        cap  bold   advance/cap
-    ("wordmark",   41, True,  1.02),
-    ("subtitle",   16, False, 0.75),
-    ("section",    15, False, 0.80),
-    ("label",      11, False, 0.82),
-    ("row",        18, False, 0.69),
-    ("hint",       16, False, 0.66),
-    ("footer",     11, False, 0.82),
+    # name        cap  bold   advance/cap  face
+    ("wordmark",   41, True,  1.02, FONT_BOLD),
+    ("subtitle",   16, False, 0.75, FONT_REGULAR),
+    ("section",    15, False, 0.80, FONT_REGULAR),
+    ("label",      11, False, 0.82, FONT_REGULAR),
+    ("row",        18, False, 0.69, FONT_REGULAR),
+    ("hint",       16, False, 0.66, FONT_REGULAR),
+    ("footer",     11, False, 0.82, FONT_REGULAR),
+    # The EMBER screen (shared/src/ember.rs), from GRUB-PREVIEW.png at 1920x1080:
+    # the letterspaced wordmark, the small labels, and the menu's own text.
+    ("mono_head",  24, False, 1.45, FONT_MONO),
+    ("mono_label", 14, False, 1.00, FONT_MONO),
+    ("mono_row",   13, False, 0.94, FONT_MONO),
 ]
 
 # Printable ASCII, plus the two arrows the key-hint block needs (§1.10).
@@ -241,13 +250,15 @@ def measure_advances(font, tmpdir, tag):
 def build(out_path):
     tmpdir = tempfile.mkdtemp(prefix="argus-atlas-")
     print("measuring advances at cap %d px" % MEASURE_CAP)
-    adv_regular = measure_advances(FONT_REGULAR, tmpdir, "regular")
-    adv_bold = measure_advances(FONT_BOLD, tmpdir, "bold")
+    advances_by_face = {}
+    for index, (_n, _c, _b, _r, face) in enumerate(STYLES):
+        if face not in advances_by_face:
+            advances_by_face[face] = measure_advances(face, tmpdir,
+                                                      "face%d" % len(advances_by_face))
 
     sizes = []
-    for name, cap, bold, ratio in STYLES:
-        font = FONT_BOLD if bold else FONT_REGULAR
-        advances = adv_bold if bold else adv_regular
+    for name, cap, bold, ratio, font in STYLES:
+        advances = advances_by_face[font]
         fontsize = fontsize_for_cap(font, cap, tmpdir)
         cells, cell_w, cell_h, pad_y = render_charset(font, fontsize, tmpdir,
                                                       name)

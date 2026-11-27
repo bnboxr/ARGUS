@@ -2,7 +2,12 @@
 #
 # tests/bootmenu.sh — photograph the boot manager screen, in QEMU.
 #
-#   ./tests/bootmenu.sh
+#   ./tests/bootmenu.sh [teal|ember]
+#
+# The argument is the word put into \ARGUS\BOOTMENU.CFG, which is what selects
+# the screen: `ember` draws the ARGUS OS V30 REV22 theme (shared/src/ember.rs),
+# anything else (or nothing) draws the measured teal interface. Both are the
+# same boot; only the picture differs.
 #
 # Boots the built image with `\ARGUS\BOOTMENU.CFG` added to the ESP, waits for
 # the loader to say it painted the menu, and asks QEMU for a `screendump` while
@@ -24,6 +29,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
+
+THEME="${1:-teal}"
 
 OUT="$ROOT/artifacts/screens"
 WORK="${ARGUS_SCREEN_WORK:-/opt/argus-test/bootmenu}"
@@ -102,7 +109,7 @@ MTOOLS_SKIP_CHECK=1 mdel -i "$ESP" ::/ARGUS/CONFIRM 2>/dev/null || true
 cp "$ROOT/dist/esp/ARGUS/FLOOR" "$DIR/dist/floor.seed"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/dist/floor.seed" ::/ARGUS/FLOOR
 
-printf 'ARGUS boot manager screen.\n' > "$DIR/BOOTMENU.CFG"
+printf '%s\n' "$THEME" > "$DIR/BOOTMENU.CFG"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/BOOTMENU.CFG" ::/ARGUS/BOOTMENU.CFG \
     || die "could not put \\ARGUS\\BOOTMENU.CFG on the ESP"
 
@@ -111,7 +118,7 @@ LOG="$DIR/serial.log"
 rm -f "$SOCK" "$LOG"
 cp "$OVMF_VARS" "$DIR/vars.fd"
 
-say "booting with \\ARGUS\\BOOTMENU.CFG on the ESP"
+say "booting with \\ARGUS\\BOOTMENU.CFG = $THEME"
 "$QEMU" \
     -machine q35 -m 128M -cpu max \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$OVMF_CODE" \
@@ -123,7 +130,8 @@ say "booting with \\ARGUS\\BOOTMENU.CFG on the ESP"
     >"$DIR/qemu.out" 2>&1 &
 QPID=$!
 
-MARKER='stage=bootmenu event=painted'
+MARKER="stage=bootmenu event=painted"
+MARKER_THEME="theme=$THEME"
 waited=0
 while [ "$waited" -lt 300 ]; do
     if [ -f "$LOG" ] && grep -qF "$MARKER" "$LOG" 2>/dev/null; then
@@ -149,7 +157,11 @@ if [ -z "$REPORTED" ]; then
     fail "the loader painted the menu but never said at what size"
 fi
 
-PNG="$OUT/bootmenu-${REPORTED:-unknown}.png"
+if [ "$THEME" = "teal" ]; then
+    PNG="$OUT/bootmenu-${REPORTED:-unknown}.png"
+else
+    PNG="$OUT/bootmenu-${THEME}-${REPORTED:-unknown}.png"
+fi
 PPM="$DIR/bootmenu.ppm"
 rm -f "$PNG" "$PPM"
 python3 - "$SOCK" "$PPM" <<'PY'

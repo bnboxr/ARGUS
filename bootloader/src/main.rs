@@ -47,6 +47,7 @@ use argus_shared::bootinfo::{
     self, BootInfo, DebugSerial, FramebufferInfo, LoaderReserved, MemoryRegion,
 };
 use argus_shared::bootmenu;
+use argus_shared::ember;
 use argus_shared::fbcon::Line;
 use argus_shared::screen;
 use argus_shared::serial::{Serial, COM1};
@@ -1326,6 +1327,29 @@ fn read_screen_cfg(
 // Boot manager screen (optional, off unless asked for)
 // ---------------------------------------------------------------------------
 
+/// Which screen `\ARGUS\BOOTMENU.CFG` asks for.
+///
+/// The file's *contents* pick the theme — `ember` selects the ARGUS OS V30
+/// REV22 theme in [`ember`], anything else selects the measured teal interface
+/// in [`bootmenu`] — and the file's presence is still what turns the menu on at
+/// all. Nothing security-relevant depends on this: both screens are painted
+/// after the manifest has been verified, and the file can only choose which of
+/// two pictures is drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum MenuTheme {
+    Teal,
+    Ember,
+}
+
+impl MenuTheme {
+    const fn name(self) -> &'static str {
+        match self {
+            MenuTheme::Teal => "teal",
+            MenuTheme::Ember => "ember",
+        }
+    }
+}
+
 /// What happened to the optional boot manager screen.
 enum MenuOutcome {
     /// `\ARGUS\BOOTMENU.CFG` is not on the ESP: nothing was drawn.
@@ -1351,18 +1375,23 @@ fn draw_boot_menu(
     fb: FramebufferInfo,
     ser: &mut Serial,
 ) -> MenuOutcome {
-    if !bootmenu_requested(bs, image_handle, ser) {
+    let Some(theme) = bootmenu_theme(bs, image_handle, ser) else {
         return MenuOutcome::NotRequested;
-    }
-    match bootmenu::paint(fb) {
+    };
+    let painted = match theme {
+        MenuTheme::Teal => bootmenu::paint(fb),
+        MenuTheme::Ember => ember::paint(fb),
+    };
+    match painted {
         Ok(()) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={}",
+                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={} theme={}",
                 bootmenu::CFG_PATH,
                 fb.width,
                 fb.height,
-                "host-generated"
+                "host-generated",
+                theme.name()
             );
             // SAFETY: boot services are still live here — ExitBootServices has
             // not run yet — and `stall` only spends time.
@@ -1377,29 +1406,32 @@ fn draw_boot_menu(
         Err(skip) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason={}",
+                "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason={} theme={}",
                 bootmenu::CFG_PATH,
-                skip.reason()
+                skip.reason(),
+                theme.name()
             );
             MenuOutcome::Skipped
         }
     }
 }
 
-/// Is `\ARGUS\BOOTMENU.CFG` on the ESP?
+/// Which screen does `\ARGUS\BOOTMENU.CFG` ask for, if the file is there at all?
 ///
-/// Presence is the whole interface; the contents are not read. An absent file,
-/// an unreadable volume and a read error all mean "no" and are logged. Nothing
-/// security-relevant depends on this: the file can only choose which of two
-/// screens the loader paints, and both are drawn after the manifest has been
-/// verified.
-fn bootmenu_requested(bs: &BootServices, image_handle: Handle, ser: &mut Serial) -> bool {
+/// An absent file, an unreadable volume and a read error all mean "no" and are
+/// logged. The file is read into a pool buffer and given straight back; only the
+/// theme word is taken out of it.
+fn bootmenu_theme(
+    bs: &BootServices,
+    image_handle: Handle,
+    ser: &mut Serial,
+) -> Option<MenuTheme> {
     let Some(li_ptr) = get_loaded_image(bs, image_handle) else {
         let _ = writeln!(
             ser,
             "[ARGUS-LOADER] stage=bootmenu event=absent reason=no_loaded_image"
         );
-        return false;
+        return None;
     };
     // SAFETY: the firmware just returned a live EFI_LOADED_IMAGE_PROTOCOL for
     // our own image handle.
@@ -1409,12 +1441,21 @@ fn bootmenu_requested(bs: &BootServices, image_handle: Handle, ser: &mut Serial)
             ser,
             "[ARGUS-LOADER] stage=bootmenu event=absent reason=no_filesystem"
         );
-        return false;
+        return None;
     };
     match security::read_file(bs, sfs, bootmenu::CFG_PATH, 32) {
         Ok((buf, len)) => {
-            // Presence was the question, not the bytes: give the pool buffer
-            // back rather than holding it until ExitBootServices.
+            let mut theme = MenuTheme::Teal;
+            if !buf.is_null() && len > 0 {
+                // SAFETY: `read_file` returned a pool buffer holding `len`
+                // initialised bytes, and nothing else has touched it.
+                let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
+                if contains_word(bytes, ember::THEME_WORD.as_bytes()) {
+                    theme = MenuTheme::Ember;
+                }
+            }
+            // Give the pool buffer back rather than holding it until
+            // ExitBootServices.
             if !buf.is_null() {
                 // SAFETY: `read_file` returned a buffer from `allocate_pool`,
                 // and it is freed exactly once here.
@@ -1422,11 +1463,12 @@ fn bootmenu_requested(bs: &BootServices, image_handle: Handle, ser: &mut Serial)
             }
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={}",
+                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={} theme={}",
                 bootmenu::CFG_PATH,
-                len
+                len,
+                theme.name()
             );
-            true
+            Some(theme)
         }
         Err(reason) => {
             let _ = writeln!(
@@ -1435,9 +1477,19 @@ fn bootmenu_requested(bs: &BootServices, image_handle: Handle, ser: &mut Serial)
                 bootmenu::CFG_PATH,
                 reason
             );
-            false
+            None
         }
     }
+}
+
+/// Does `bytes` contain `word`, ignoring ASCII case?
+fn contains_word(bytes: &[u8], word: &[u8]) -> bool {
+    if word.is_empty() || bytes.len() < word.len() {
+        return false;
+    }
+    bytes
+        .windows(word.len())
+        .any(|window| window.iter().zip(word).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }
 
 // ---------------------------------------------------------------------------
