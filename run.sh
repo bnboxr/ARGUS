@@ -29,8 +29,12 @@
 #       status is passed through unchanged.
 #
 # Environment:
-#   BOOT_TIMEOUT   seconds to let the VM run (default 12; the kernel reaches
-#                  its halt marker at ~3.5 s, so this is pure margin)
+#   BOOT_TIMEOUT   seconds to let the VM run (default 45). The EMBER boot menu
+#                  is the default screen now, and it is painted procedurally at
+#                  1920x1080: that costs ~19 s under QEMU's TCG emulation
+#                  (measured 2026-11-28, qemu_to_handoff_ms=24291 with the 2 s
+#                  menu hold), so the 12 s this used to allow was no longer
+#                  enough for the boot to reach its halt marker.
 #   OVMF_CODE      firmware code blob
 #   OVMF_VARS      firmware variable store (copied before use, never modified)
 #   QEMU           qemu binary (default qemu-system-x86_64)
@@ -52,7 +56,7 @@ LOG="${ARGUS_LOG:-$ARTIFACTS/boot.log}"
 TIMING="$ARTIFACTS/timing.txt"
 
 QEMU="${QEMU:-qemu-system-x86_64}"
-BOOT_TIMEOUT="${BOOT_TIMEOUT:-12}"
+BOOT_TIMEOUT="${BOOT_TIMEOUT:-45}"
 DRIVE_IF="${QEMU_DRIVE_IF:-virtio}"
 
 OVMF_CODE="${OVMF_CODE:-/usr/share/OVMF/OVMF_CODE_4M.fd}"

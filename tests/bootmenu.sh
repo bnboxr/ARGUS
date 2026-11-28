@@ -2,17 +2,19 @@
 #
 # tests/bootmenu.sh — photograph the boot manager screen, in QEMU.
 #
-#   ./tests/bootmenu.sh [teal|ember]
+#   ./tests/bootmenu.sh [default|ember|teal|log]
 #
-# The argument is the word put into \ARGUS\BOOTMENU.CFG, which is what selects
-# the screen: `ember` draws the ARGUS OS V30 REV22 theme (shared/src/ember.rs),
-# anything else (or nothing) draws the measured teal interface. Both are the
-# same boot; only the picture differs.
+# The argument selects what goes into \ARGUS\BOOTMENU.CFG, and with no argument
+# nothing is written at all — which is the point: a normal boot, with no file to
+# add, shows the EMBER menu (shared/src/ember.rs, the ARGUS OS V30 REV22 theme).
+# The file can only move away from that default: `oxr` draws the measured teal
+# interface (shared/src/bootmenu.rs), `log` draws no menu and keeps the plain
+# boot log console. `ember` is still accepted and means the same as `default`.
 #
 # Boots the built image with `\ARGUS\BOOTMENU.CFG` added to the ESP, waits for
 # the loader to say it painted the menu, and asks QEMU for a `screendump` while
 # the loader is still holding the screen (the menu's own 2000 ms timeout). The
-# PNG lands in artifacts/screens/bootmenu-1920x1080.png.
+# PNG lands in artifacts/screens/bootmenu-ember-1920x1080.png.
 #
 # This is a separate script on purpose: it does not touch tests/screens.sh, and
 # the boot it photographs is the same proven boot — the same manifest chain, the
@@ -30,7 +32,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-THEME="${1:-teal}"
+CASE="${1:-default}"
+case "$CASE" in
+    # The default boot: no \ARGUS\BOOTMENU.CFG on the ESP at all.
+    default|ember) CFG_WORD="" ;;
+    teal)          CFG_WORD="oxr" ;;
+    log)           CFG_WORD="log" ;;
+    *) printf '[bootmenu] ERROR: unknown case %s — use default, ember, teal or log\n' "$CASE" >&2; exit 1 ;;
+esac
 
 OUT="$ROOT/artifacts/screens"
 WORK="${ARGUS_SCREEN_WORK:-/opt/argus-test/bootmenu}"
@@ -52,7 +61,6 @@ command -v "$QEMU" >/dev/null 2>&1 || die "$QEMU not found"
 [ -f "$OVMF_VARS" ] || die "OVMF vars blob not found at $OVMF_VARS"
 
 mkdir -p "$OUT" "$WORK"
-rm -f "$OUT"/bootmenu-*.png
 
 ppm_to_png() {
     python3 - "$1" "$2" <<'PY'
@@ -109,16 +117,26 @@ MTOOLS_SKIP_CHECK=1 mdel -i "$ESP" ::/ARGUS/CONFIRM 2>/dev/null || true
 cp "$ROOT/dist/esp/ARGUS/FLOOR" "$DIR/dist/floor.seed"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/dist/floor.seed" ::/ARGUS/FLOOR
 
-printf '%s\n' "$THEME" > "$DIR/BOOTMENU.CFG"
-MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/BOOTMENU.CFG" ::/ARGUS/BOOTMENU.CFG \
-    || die "could not put \\ARGUS\\BOOTMENU.CFG on the ESP"
+# The default case writes nothing: an ESP with no \ARGUS\BOOTMENU.CFG at all is
+# exactly the boot a normal machine does, and it is the case worth photographing.
+if [ -n "$CFG_WORD" ]; then
+    printf '%s\n' "$CFG_WORD" > "$DIR/BOOTMENU.CFG"
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/BOOTMENU.CFG" ::/ARGUS/BOOTMENU.CFG \
+        || die "could not put \\ARGUS\\BOOTMENU.CFG on the ESP"
+else
+    MTOOLS_SKIP_CHECK=1 mdel -i "$ESP" ::/ARGUS/BOOTMENU.CFG 2>/dev/null || true
+fi
 
 SOCK="$DIR/monitor.sock"
 LOG="$DIR/serial.log"
 rm -f "$SOCK" "$LOG"
 cp "$OVMF_VARS" "$DIR/vars.fd"
 
-say "booting with \\ARGUS\\BOOTMENU.CFG = $THEME"
+if [ -n "$CFG_WORD" ]; then
+    say "booting with \\ARGUS\\BOOTMENU.CFG = $CFG_WORD"
+else
+    say "booting with no \\ARGUS\\BOOTMENU.CFG — the default boot"
+fi
 "$QEMU" \
     -machine q35 -m 128M -cpu max \
     -drive "if=pflash,format=raw,unit=0,readonly=on,file=$OVMF_CODE" \
@@ -130,10 +148,15 @@ say "booting with \\ARGUS\\BOOTMENU.CFG = $THEME"
     >"$DIR/qemu.out" 2>&1 &
 QPID=$!
 
-MARKER="stage=bootmenu event=painted"
-MARKER_THEME="theme=$THEME"
+if [ "$CASE" = log ]; then
+    # The diagnostic path draws nothing, so there is nothing to photograph: the
+    # loader's own line saying it skipped the menu is the evidence here.
+    MARKER="stage=bootmenu event=skipped path="
+else
+    MARKER="stage=bootmenu event=painted"
+fi
 waited=0
-while [ "$waited" -lt 300 ]; do
+while [ "$waited" -lt 600 ]; do
     if [ -f "$LOG" ] && grep -qF "$MARKER" "$LOG" 2>/dev/null; then
         break
     fi
@@ -141,15 +164,28 @@ while [ "$waited" -lt 300 ]; do
     waited=$((waited + 1))
 done
 if ! grep -qF "$MARKER" "$LOG" 2>/dev/null; then
-    fail "the loader never said it painted the boot menu; see $LOG"
+    fail "the loader never reported the boot manager screen ($MARKER); see $LOG"
     kill "$QPID" 2>/dev/null
     wait "$QPID" 2>/dev/null
     exit 1
 fi
 
-# The loader holds the menu for its own 2000 ms timeout after that line, so this
-# sleep lands inside the hold and photographs the menu, not the kernel's block.
-sleep 0.6
+if [ "$CASE" = log ]; then
+    if grep -qF 'reason=log_requested' "$LOG"; then
+        pass "the log path asks for no menu (reason=log_requested)"
+    else
+        fail "the log path skipped the menu for some other reason"
+    fi
+    if grep -qF 'stage=bootmenu event=painted' "$LOG"; then
+        fail "the log path drew a menu anyway"
+    else
+        pass "nothing was painted on the log path"
+    fi
+else
+    # The loader holds the menu for its own 2000 ms timeout after that line, so
+    # this sleep lands inside the hold and photographs the menu, not the
+    # kernel's block.
+    sleep 0.6
 
 REPORTED="$(grep -oE 'stage=bootmenu event=painted path=[^ ]+ canvas=[0-9]+x[0-9]+' "$LOG" \
     | tail -1 | sed -E 's/.*canvas=([0-9]+x[0-9]+)/\1/')"
@@ -157,10 +193,10 @@ if [ -z "$REPORTED" ]; then
     fail "the loader painted the menu but never said at what size"
 fi
 
-if [ "$THEME" = "teal" ]; then
+if [ "$CASE" = teal ]; then
     PNG="$OUT/bootmenu-${REPORTED:-unknown}.png"
 else
-    PNG="$OUT/bootmenu-${THEME}-${REPORTED:-unknown}.png"
+    PNG="$OUT/bootmenu-ember-${REPORTED:-unknown}.png"
 fi
 PPM="$DIR/bootmenu.ppm"
 rm -f "$PNG" "$PPM"
@@ -183,6 +219,7 @@ except socket.timeout:
     pass
 s.close()
 PY
+fi
 
 # The menu's timeout expires and the loader carries on: the boot this screen
 # belongs to still has to reach the handoff, and that is checked below. QEMU is
@@ -216,21 +253,28 @@ PY
 kill "$QPID" 2>/dev/null
 wait "$QPID" 2>/dev/null
 
-[ -s "$PPM" ] || die "no screendump written"
-GOT="$(ppm_to_png "$PPM" "$PNG")" || die "could not convert the screendump"
-rm -f "$PPM"
-IHDR="$(png_ihdr "$PNG")" || die "could not read the IHDR of $PNG"
+if [ "$CASE" != log ]; then
+    [ -s "$PPM" ] || die "no screendump written"
+    GOT="$(ppm_to_png "$PPM" "$PNG")" || die "could not convert the screendump"
+    rm -f "$PPM"
+    IHDR="$(png_ihdr "$PNG")" || die "could not read the IHDR of $PNG"
 
-if [ "$IHDR" != "$REPORTED" ]; then
-    fail "$(basename "$PNG") is $IHDR, the loader reported $REPORTED — the name would be a lie"
-else
-    pass "$(basename "$PNG") is $IHDR, the canvas the loader reported"
+    if [ "$IHDR" != "$REPORTED" ]; then
+        fail "$(basename "$PNG") is $IHDR, the loader reported $REPORTED — the name would be a lie"
+    else
+        pass "$(basename "$PNG") is $IHDR, the canvas the loader reported"
+    fi
 fi
 
 # The boot must still be a boot: the menu is a screen, not a replacement for the
 # handoff.
+if [ "$CASE" = log ]; then
+    MENU_LINE="reason=log_requested"
+else
+    MENU_LINE="stage=bootmenu event=hold"
+fi
 for line in "stage=bootinfo event=sealed" "stage=exit-boot-services result=EFI_SUCCESS" \
-            "stage=handoff event=jump" "stage=bootmenu event=hold"; do
+            "stage=handoff event=jump" "$MENU_LINE"; do
     if grep -qF "$line" "$LOG"; then
         pass "serial log has \"$line\""
     else
@@ -243,5 +287,9 @@ if [ "$FAILED" -ne 0 ]; then
     printf '\033[1;31m[bootmenu] FAIL\033[0m\n' >&2
     exit 1
 fi
-say "screenshot: $PNG"
+if [ "$CASE" = log ]; then
+    say "no screenshot: the log path draws no menu"
+else
+    say "screenshot: $PNG"
+fi
 exit 0

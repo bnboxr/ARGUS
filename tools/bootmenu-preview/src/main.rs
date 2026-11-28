@@ -6,10 +6,11 @@
 //! screen works in a boot is `tests/bootmenu.sh`, which photographs the real
 //! framebuffer.
 //!
-//!     cargo run -p bootmenu-preview --release -- out.ppm [teal|ember]
+//!     cargo run -p bootmenu-preview --release -- out.ppm [ember|teal]
 //!
-//! The theme argument matches what `\ARGUS\BOOTMENU.CFG` says: `ember` for the
-//! ARGUS OS V30 REV22 screen, anything else (or nothing) for the teal one.
+//! The argument matches the screen the loader draws: `ember` is the default
+//! (no `\ARGUS\BOOTMENU.CFG` needed, the ARGUS OS V30 REV22 screen), and `teal`
+//! is the measured interface the file asks for with `oxr`.
 
 use std::io::Write;
 
@@ -18,7 +19,7 @@ use argus_shared::bootinfo::{pixel_format, FramebufferInfo};
 fn main() {
     let mut args = std::env::args().skip(1);
     let path = args.next().unwrap_or_else(|| "bootmenu.ppm".to_string());
-    let theme = args.next().unwrap_or_else(|| "teal".to_string());
+    let theme = args.next().unwrap_or_else(|| "ember".to_string());
     let width = 1920u32;
     let height = 1080u32;
     let mut pixels = vec![0u8; (width * height * 4) as usize];

@@ -17,9 +17,12 @@ set -uo pipefail
 # the logs are kept, and they are small.
 WORK_ROOT="${ARGUS_TEST_WORK:-/opt/argus-test}"
 
-# Timeout for one test boot. The kernel reaches its halt marker at ~3.5 s; a
-# refused boot stops at ~3.4 s. 10 s is margin, not patience.
-TEST_TIMEOUT="${TEST_TIMEOUT:-10}"
+# Timeout for one test boot. A boot now paints the EMBER menu, which costs ~19 s
+# under QEMU's TCG emulation before the handoff (measured 2026-11-28:
+# qemu_to_handoff_ms=24291); a refused boot still stops at ~3.4 s. 45 s is
+# margin, not patience. A case that only needs the boot can put `log` in
+# \ARGUS\BOOTMENU.CFG to skip the screen entirely.
+TEST_TIMEOUT="${TEST_TIMEOUT:-45}"
 
 # --- a scratch copy of the boot disk ---------------------------------------
 # new_image <dir>  ->  echoes the image path

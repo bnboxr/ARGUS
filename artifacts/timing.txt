@@ -1,9 +1,9 @@
-build_seconds=2.21
-qemu_to_loader_banner_ms=2736
-qemu_to_exit_boot_services_ms=2944
-qemu_to_handoff_ms=2946
-qemu_to_kernel_banner_ms=2949
-qemu_to_kernel_halt_ms=3111
+build_seconds=4.92
+qemu_to_loader_banner_ms=3336
+qemu_to_exit_boot_services_ms=22144
+qemu_to_handoff_ms=22148
+qemu_to_kernel_banner_ms=22152
+qemu_to_kernel_halt_ms=22375
 drive_interface=virtio
 firmware=/usr/share/OVMF/OVMF_CODE_4M.fd
-run_utc=2026-11-19T01:36:08Z
+run_utc=2026-11-28T17:52:14Z

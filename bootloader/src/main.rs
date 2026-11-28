@@ -712,15 +712,16 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     security::commit_boot_state(bs, volume, &boot_state, &manifest, &mut ser);
 
     // ---- stage: boot manager screen --------------------------------------
-    // A second, optional screen: it is drawn only when `\ARGUS\BOOTMENU.CFG`
-    // exists on the ESP, and it is drawn here — last, with the security chain
-    // already satisfied — so it is the whole screen rather than something the
-    // stage list has to scroll under. The log above has already gone to serial
-    // and stays there. When the file is absent this block does not run, so the
-    // boot log path is byte for byte the one that was already proven.
+    // The EMBER menu is what a normal boot shows: it is drawn with no file to
+    // add, and it is drawn here — last, with the security chain already
+    // satisfied — so it is the whole screen rather than something the stage list
+    // has to scroll under. The log above has already gone to serial and stays
+    // there. `\ARGUS\BOOTMENU.CFG` can only take the screen *away* from that
+    // default: `oxr` selects the teal interface, `log` selects no menu at all
+    // and keeps the plain boot log console byte for byte as it was.
     let menu_painted = match draw_boot_menu(bs, image_handle, fb, &mut ser) {
         MenuOutcome::Painted => true,
-        MenuOutcome::NotRequested | MenuOutcome::Skipped => false,
+        MenuOutcome::LogPath | MenuOutcome::Skipped => false,
     };
 
     // ---- stage: exit boot services --------------------------------------
@@ -1324,39 +1325,67 @@ fn read_screen_cfg(
 }
 
 // ---------------------------------------------------------------------------
-// Boot manager screen (optional, off unless asked for)
+// Boot manager screen (the EMBER menu, on by default)
 // ---------------------------------------------------------------------------
 
-/// Which screen `\ARGUS\BOOTMENU.CFG` asks for.
+/// The word that moves the screen off the default EMBER menu and onto the
+/// measured teal interface in [`bootmenu`].
+const TEAL_WORD: &str = "oxr";
+
+/// The word that draws no menu at all, leaving the plain boot log console —
+/// the diagnostic path, kept so a screen can never be the only way to see a
+/// boot.
+const LOG_WORD: &str = "log";
+
+/// Which screen the loader draws.
 ///
-/// The file's *contents* pick the theme — `ember` selects the ARGUS OS V30
-/// REV22 theme in [`ember`], anything else selects the measured teal interface
-/// in [`bootmenu`] — and the file's presence is still what turns the menu on at
-/// all. Nothing security-relevant depends on this: both screens are painted
-/// after the manifest has been verified, and the file can only choose which of
-/// two pictures is drawn.
+/// The default is [`MenuChoice::Ember`] and it needs nothing on the ESP. The
+/// optional file `\ARGUS\BOOTMENU.CFG` can only move *away* from it: `oxr` in
+/// the file selects the teal interface, `log` selects no menu at all. Nothing
+/// security-relevant depends on this: every screen is painted after the
+/// manifest has been verified, and the file can only choose which picture is
+/// drawn.
 #[derive(Clone, Copy, PartialEq)]
-enum MenuTheme {
-    Teal,
+enum MenuChoice {
+    /// The ARGUS OS V30 REV22 EMBER menu in [`ember`] — the default screen.
     Ember,
+    /// The measured teal interface in [`bootmenu`], asked for with `oxr`.
+    Teal,
+    /// No menu: the boot log console only, asked for with `log`.
+    Log,
 }
 
-impl MenuTheme {
+impl MenuChoice {
     const fn name(self) -> &'static str {
         match self {
-            MenuTheme::Teal => "teal",
-            MenuTheme::Ember => "ember",
+            MenuChoice::Ember => "ember",
+            MenuChoice::Teal => "teal",
+            MenuChoice::Log => "log",
         }
     }
 }
 
-/// What happened to the optional boot manager screen.
+/// The screen to draw, and whether the ESP's file asked for it.
+struct MenuRequest {
+    choice: MenuChoice,
+    /// `default` when no file decided it, `config` when the file did.
+    source: &'static str,
+}
+
+impl MenuRequest {
+    /// The default screen: the EMBER menu, with no file to add.
+    const fn default_ember() -> Self {
+        MenuRequest { choice: MenuChoice::Ember, source: "default" }
+    }
+}
+
+/// What happened to the boot manager screen.
 enum MenuOutcome {
-    /// `\ARGUS\BOOTMENU.CFG` is not on the ESP: nothing was drawn.
-    NotRequested,
+    /// `log` in `\ARGUS\BOOTMENU.CFG`: no menu, the boot log console.
+    LogPath,
     /// The menu is on screen.
     Painted,
-    /// The file is there but this mode cannot carry the measured layout.
+    /// The screen was chosen but this mode cannot carry the measured layout.
     Skipped,
 }
 
@@ -1368,30 +1397,40 @@ enum MenuOutcome {
 /// with the kernel's own block a few milliseconds after drawing it.
 const MENU_HOLD_US: usize = 2_000_000;
 
-/// Draw the boot manager screen if the ESP asks for it.
+/// Draw the boot manager screen: the EMBER menu unless the ESP asks otherwise.
 fn draw_boot_menu(
     bs: &BootServices,
     image_handle: Handle,
     fb: FramebufferInfo,
     ser: &mut Serial,
 ) -> MenuOutcome {
-    let Some(theme) = bootmenu_theme(bs, image_handle, ser) else {
-        return MenuOutcome::NotRequested;
-    };
+    let request = bootmenu_choice(bs, image_handle, ser);
+    let theme = request.choice;
+    if theme == MenuChoice::Log {
+        // The diagnostic path: the boot log console has been drawing since the
+        // banner and nothing covers it.
+        let _ = writeln!(
+            ser,
+            "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason=log_requested theme=log source={}",
+            bootmenu::CFG_PATH, request.source
+        );
+        return MenuOutcome::LogPath;
+    }
     let painted = match theme {
-        MenuTheme::Teal => bootmenu::paint(fb),
-        MenuTheme::Ember => ember::paint(fb),
+        MenuChoice::Teal => bootmenu::paint(fb),
+        _ => ember::paint(fb),
     };
     match painted {
         Ok(()) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={} theme={}",
+                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={} theme={} source={}",
                 bootmenu::CFG_PATH,
                 fb.width,
                 fb.height,
                 "host-generated",
-                theme.name()
+                theme.name(),
+                request.source
             );
             // SAFETY: boot services are still live here — ExitBootServices has
             // not run yet — and `stall` only spends time.
@@ -1406,32 +1445,34 @@ fn draw_boot_menu(
         Err(skip) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason={} theme={}",
+                "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason={} theme={} source={}",
                 bootmenu::CFG_PATH,
                 skip.reason(),
-                theme.name()
+                theme.name(),
+                request.source
             );
             MenuOutcome::Skipped
         }
     }
 }
 
-/// Which screen does `\ARGUS\BOOTMENU.CFG` ask for, if the file is there at all?
+/// Which screen `\ARGUS\BOOTMENU.CFG` asks for — the EMBER menu when the file
+/// is absent, unreadable or says none of the known words.
 ///
-/// An absent file, an unreadable volume and a read error all mean "no" and are
-/// logged. The file is read into a pool buffer and given straight back; only the
-/// theme word is taken out of it.
-fn bootmenu_theme(
+/// The file is read into a pool buffer and given straight back; only the words
+/// are taken out of it. `log` wins over `oxr` if a file somehow carries both,
+/// because the diagnostic path must never be the one that gets overridden.
+fn bootmenu_choice(
     bs: &BootServices,
     image_handle: Handle,
     ser: &mut Serial,
-) -> Option<MenuTheme> {
+) -> MenuRequest {
     let Some(li_ptr) = get_loaded_image(bs, image_handle) else {
         let _ = writeln!(
             ser,
-            "[ARGUS-LOADER] stage=bootmenu event=absent reason=no_loaded_image"
+            "[ARGUS-LOADER] stage=bootmenu event=default reason=no_loaded_image theme=ember source=default"
         );
-        return None;
+        return MenuRequest::default_ember();
     };
     // SAFETY: the firmware just returned a live EFI_LOADED_IMAGE_PROTOCOL for
     // our own image handle.
@@ -1439,19 +1480,21 @@ fn bootmenu_theme(
     let Some(sfs) = probe_sfs(bs, li.device_handle) else {
         let _ = writeln!(
             ser,
-            "[ARGUS-LOADER] stage=bootmenu event=absent reason=no_filesystem"
+            "[ARGUS-LOADER] stage=bootmenu event=default reason=no_filesystem theme=ember source=default"
         );
-        return None;
+        return MenuRequest::default_ember();
     };
     match security::read_file(bs, sfs, bootmenu::CFG_PATH, 32) {
         Ok((buf, len)) => {
-            let mut theme = MenuTheme::Teal;
+            let mut choice = MenuChoice::Ember;
             if !buf.is_null() && len > 0 {
                 // SAFETY: `read_file` returned a pool buffer holding `len`
                 // initialised bytes, and nothing else has touched it.
                 let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
-                if contains_word(bytes, ember::THEME_WORD.as_bytes()) {
-                    theme = MenuTheme::Ember;
+                if contains_word(bytes, LOG_WORD.as_bytes()) {
+                    choice = MenuChoice::Log;
+                } else if contains_word(bytes, TEAL_WORD.as_bytes()) {
+                    choice = MenuChoice::Teal;
                 }
             }
             // Give the pool buffer back rather than holding it until
@@ -1463,21 +1506,21 @@ fn bootmenu_theme(
             }
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={} theme={}",
+                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={} theme={} source=config",
                 bootmenu::CFG_PATH,
                 len,
-                theme.name()
+                choice.name()
             );
-            Some(theme)
+            MenuRequest { choice, source: "config" }
         }
         Err(reason) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=absent path={} reason={}",
+                "[ARGUS-LOADER] stage=bootmenu event=default path={} reason={} theme=ember source=default",
                 bootmenu::CFG_PATH,
                 reason
             );
-            None
+            MenuRequest::default_ember()
         }
     }
 }

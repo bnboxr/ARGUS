@@ -34,11 +34,12 @@ use crate::paint::{approx_sqrt, lerp, Atlas, Surface};
 /// Why this screen was not drawn; see [`crate::paint::Skip`].
 pub use crate::paint::Skip;
 
-/// The file on the ESP that turns this screen on.
+/// The file on the ESP that selects this screen instead of the default.
 ///
-/// Its *presence* selects the boot menu; its contents are not read. (There is
-/// nothing yet that a file could usefully configure here, and inventing options
-/// that do nothing would be worse than having none.)
+/// This screen is no longer what a boot shows: the loader's default is the
+/// EMBER menu in [`crate::ember`]. `oxr` in this file asks for the teal
+/// interface below, `log` asks for no menu at all, and a file with neither (or
+/// no file) leaves the EMBER menu on screen.
 pub const CFG_PATH: &str = "\\ARGUS\\BOOTMENU.CFG";
 
 /// The one canvas this screen is measured for (spec §1).
