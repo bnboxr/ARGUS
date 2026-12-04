@@ -32,13 +32,18 @@ fn main() {
         size_bytes: pixels.len() as u64,
     };
 
+    let started = std::time::Instant::now();
     let painted = if theme == "ember" {
         argus_shared::ember::paint(fb)
     } else {
         argus_shared::bootmenu::paint(fb)
     };
+    let paint_us = started.elapsed().as_micros();
     match painted {
-        Ok(()) => eprintln!("painted {}x{} theme={}", width, height, theme),
+        Ok(()) => eprintln!(
+            "painted {}x{} theme={} paint_us={}",
+            width, height, theme, paint_us
+        ),
         Err(skip) => {
             eprintln!("skipped: {}", skip.reason());
             std::process::exit(1);

@@ -191,6 +191,10 @@ impl Atlas {
 
 pub struct Surface {
     base: *mut u8,
+    /// Where `put`, `blend` and the fills actually write, when the screen is
+    /// being composed in RAM first: `width * height` pixels, row-major, no
+    /// stride padding. Null means every pixel goes straight to `base`.
+    back: *mut u32,
     pub width: u32,
     pub height: u32,
     stride: u32,
@@ -223,11 +227,78 @@ impl Surface {
         }
         Ok(Surface {
             base: fb.phys as *mut u8,
+            back: core::ptr::null_mut(),
             width: fb.width,
             height,
             stride: fb.stride,
             bgr,
         })
+    }
+
+    /// A surface that composes into `canvas` and writes the framebuffer only in
+    /// [`Surface::flush`].
+    ///
+    /// A framebuffer pixel is not a memory store: on real hardware it is
+    /// uncached write-combining memory, and under emulation it is a device
+    /// access. Composing in RAM makes a blended pixel cost a load and a store,
+    /// and turns the screen's ~2 M scattered framebuffer writes into one run of
+    /// `width` pixels per row.
+    ///
+    /// `canvas` must hold at least `width * height` pixels. If it does not, the
+    /// surface falls back to writing the framebuffer directly — slower, never
+    /// wrong.
+    pub fn buffered(fb: FramebufferInfo, canvas: &'static mut [u32]) -> Result<Surface, Skip> {
+        let mut surface = Surface::new(fb)?;
+        if canvas.len() >= (surface.width as usize) * (surface.height as usize) {
+            surface.back = canvas.as_mut_ptr();
+        }
+        Ok(surface)
+    }
+
+    /// Write the composed frame to the framebuffer: one run of `width` pixels
+    /// per row. Does nothing on a surface that was not built with
+    /// [`Surface::buffered`].
+    pub fn flush(&self) {
+        if self.back.is_null() {
+            return;
+        }
+        let row_bytes = self.width as usize * 4;
+        for y in 0..self.height {
+            // SAFETY: the source is row `y` of a canvas of `width * height`
+            // pixels, the destination is row `y` of a surface at least
+            // `width * height` (stride `>=` width) pixels long, and the two are
+            // different allocations: one is the caller's RAM, the other the
+            // firmware's framebuffer.
+            unsafe {
+                let src = self.back.add(y as usize * self.width as usize) as *const u8;
+                let dst = self.base.add(y as usize * self.stride as usize * 4);
+                core::ptr::copy_nonoverlapping(src, dst, row_bytes);
+            }
+        }
+    }
+
+    /// Fill `x0..x1` of row `y` with `rgb`, as one run.
+    pub fn row_fill(&self, y: u32, x0: u32, x1: u32, rgb: u32) {
+        let x0 = x0.min(self.width);
+        let x1 = x1.min(self.width);
+        if y >= self.height || x1 <= x0 {
+            return;
+        }
+        if !self.back.is_null() {
+            let value = self.encode(rgb);
+            // SAFETY: `back` is a canvas of `width * height` pixels, so row `y`
+            // columns `x0..x1` are inside it, and a `u32` slice of a `u32`
+            // canvas is aligned.
+            unsafe {
+                let start = y as usize * self.width as usize + x0 as usize;
+                let run = core::slice::from_raw_parts_mut(self.back.add(start), (x1 - x0) as usize);
+                run.fill(value);
+            }
+            return;
+        }
+        for x in x0..x1 {
+            self.put(x, y, rgb);
+        }
     }
 
     #[inline]
@@ -247,12 +318,26 @@ impl Surface {
         (y as usize * self.stride as usize + x as usize) * 4
     }
 
+    /// The pixel's index in the RAM canvas (which has no stride padding).
+    #[inline]
+    fn canvas_offset(&self, x: u32, y: u32) -> usize {
+        y as usize * self.width as usize + x as usize
+    }
+
     #[inline]
     pub fn put(&self, x: u32, y: u32, rgb: u32) {
         if x >= self.width || y >= self.height {
             return;
         }
         let value = self.encode(rgb);
+        if !self.back.is_null() {
+            // SAFETY: `back` is the caller's canvas of `width * height` pixels
+            // (see `buffered`), and (x, y) is inside it.
+            unsafe {
+                core::ptr::write_unaligned(self.back.add(self.canvas_offset(x, y)), value);
+            }
+            return;
+        }
         // SAFETY: `offset` is inside the surface for any in-range (x, y), and the
         // firmware handed us this range as a writable linear framebuffer.
         unsafe {
@@ -266,8 +351,11 @@ impl Surface {
             return 0;
         }
         // SAFETY: as `put`.
-        let value =
-            unsafe { core::ptr::read_unaligned(self.base.add(self.offset(x, y)) as *const u32) };
+        let value = if !self.back.is_null() {
+            unsafe { core::ptr::read_unaligned(self.back.add(self.canvas_offset(x, y))) }
+        } else {
+            unsafe { core::ptr::read_unaligned(self.base.add(self.offset(x, y)) as *const u32) }
+        };
         // Undo `encode` exactly: in RGBx8 the red byte is the low one, in BGRx8
         // it is the high one, so one of the two has to be swapped back and the
         // other is already 0x00RRGGBB. Getting this backwards blends against a

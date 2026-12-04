@@ -31,7 +31,7 @@
 //!    face at the measured cap heights instead.
 
 use crate::bootinfo::FramebufferInfo;
-use crate::paint::{ceil_i, floor_i, lerp, Atlas, Skip, Surface};
+use crate::paint::{approx_sqrt, ceil_i, floor_i, lerp, Atlas, Skip, Surface};
 
 /// The file on the ESP whose *contents* select this screen: `ember`.
 pub const THEME_WORD: &str = "ember";
@@ -39,6 +39,17 @@ pub const THEME_WORD: &str = "ember";
 /// The one canvas this screen is drawn for, as at 1920x1080 in the reference.
 const CANVAS_W: u32 = 1920;
 const CANVAS_H: u32 = 1080;
+
+/// Pixels in that canvas.
+const CANVAS_PIXELS: usize = CANVAS_W as usize * CANVAS_H as usize;
+
+/// Where the screen is composed before it reaches the framebuffer.
+///
+/// The picture is ~2 M pixels and most of them are blended, so writing each one
+/// to the framebuffer costs a device access per pixel; composing in RAM and
+/// writing one run per row costs 1080. The bytes are the same either way — this
+/// buffer holds the encoded pixel the framebuffer would have received.
+static mut CANVAS: [u32; CANVAS_PIXELS] = [0; CANVAS_PIXELS];
 
 // ---- colour tokens ---------------------------------------------------------
 /// `desktop-color` from theme.txt.
@@ -416,30 +427,124 @@ fn hatch(surface: &Surface, x: f64, y_bottom: f64, y_top: f64, count: i32, pitch
 // The screen
 // ---------------------------------------------------------------------------
 
+/// How far from the outer frame the glow can still be seen.
+///
+/// The glow is `halo(d) * w` with `w <= 1`, and `halo(260) = 0.86 < 1`: past
+/// this distance no pixel can reach the threshold that would light it, so the
+/// halo pass never has to look there. It is also the depth at which the frame's
+/// interior stops glowing, so everything this far inside the outline is a fill.
+const HALO_REACH: f64 = 260.0;
+
+/// Cube root by Newton iteration: the halo band needs `t^(-1/3)` and `core` has
+/// no `powf` or `cbrt`.
+fn cbrt(v: f64) -> f64 {
+    if v <= 0.0 {
+        return 0.0;
+    }
+    let mut guess = 1.0;
+    for _ in 0..40 {
+        guess = (2.0 * guess + v / (guess * guess)) / 3.0;
+    }
+    guess
+}
+
+/// The half-open x range on row `py` where the halo can still be seen.
+///
+/// Every pixel of a row is at least as far from the frame as the row itself is,
+/// and the halo falls off with distance, so a pixel can only be lit if its
+/// weight is above `1 / halo(d_row)`. The weight is the larger of the two lobes
+/// and each lobe is a function of the elliptical distance from its corner, so
+/// the pixels that can pass that test are the two ellipses' intersections with
+/// the row — a range, returned here.
+fn halo_band(py: f64, width: u32) -> (u32, u32) {
+    let d_row = if py < OUTER.y0 {
+        OUTER.y0 - py
+    } else if py > OUTER.y1 {
+        py - OUTER.y1
+    } else {
+        0.0
+    };
+    let threshold = 1.0 / halo(d_row);
+    if threshold >= 1.0 {
+        return (0, 0);
+    }
+    // lobe = (1 / (1 + dx² + dy²))³ > threshold  ⟺  dx² + dy² < threshold^(-1/3) - 1
+    let reach = cbrt(1.0 / threshold) - 1.0;
+    let mut x0 = f64::MAX;
+    let mut x1 = f64::MIN;
+    for (cx, cy, rx, ry) in [
+        (190.0, 180.0, 700.0, 320.0),
+        (1730.0, 900.0, 700.0, 320.0),
+    ] {
+        let dy = (py - cy) / ry;
+        let room = reach - dy * dy;
+        if room <= 0.0 {
+            continue;
+        }
+        let dx = approx_sqrt(room);
+        let a = cx - dx * rx;
+        let b = cx + dx * rx;
+        if a < x0 {
+            x0 = a;
+        }
+        if b > x1 {
+            x1 = b;
+        }
+    }
+    if x0 > x1 {
+        return (0, 0);
+    }
+    let x0 = floor_i(x0 - 1.0).max(0) as u32;
+    let x1 = ceil_i(x1 + 1.0).max(0) as u32;
+    (x0.min(width), x1.min(width))
+}
+
 /// Desktop, frame and panel: everything that does not move.
 fn background(surface: &Surface) {
-    // 1. The desktop, plus the frame's halo, in one pass.
+    // 1. The desktop, plus the frame's halo, in one pass. The row is laid down
+    //    as a fill and the halo is computed only in the band where it shows.
     let width = CANVAS_W.min(surface.width);
     let height = CANVAS_H.min(surface.height);
     for y in 0..height {
-        for x in 0..width {
-            surface.put(x, y, DESKTOP);
-            let px = x as f64 + 0.5;
-            let py = y as f64 + 0.5;
-            let w = corner_weight(px, py);
-            if w < 0.004 {
-                continue;
+        surface.row_fill(y, 0, width, DESKTOP);
+        let py = y as f64 + 0.5;
+        let (band_x0, band_x1) = halo_band(py, width);
+        if band_x1 <= band_x0 {
+            continue;
+        }
+        // The interior is more than HALO_REACH from every edge of the frame, so
+        // it cannot be lit: the band is two runs — outside the outline and
+        // inside it — and never the middle.
+        let interior = py > OUTER.y0 + HALO_REACH && py < OUTER.y1 - HALO_REACH;
+        let (inner_x0, inner_x1) = if interior {
+            (
+                ceil_i(OUTER.x0 + HALO_REACH).max(0) as u32,
+                floor_i(OUTER.x1 - HALO_REACH).max(0) as u32,
+            )
+        } else {
+            (width, width)
+        };
+        for (span_x0, span_x1) in [
+            (band_x0, band_x1.min(inner_x0)),
+            (inner_x1.max(band_x0), band_x1),
+        ] {
+            for x in span_x0..span_x1 {
+                let px = x as f64 + 0.5;
+                let w = corner_weight(px, py);
+                if w < 0.004 {
+                    continue;
+                }
+                let d = OUTER.sdf(px, py).abs();
+                if d > 420.0 {
+                    continue;
+                }
+                let g = halo(d) * w;
+                if g <= 1.0 {
+                    continue;
+                }
+                let a = g.min(240.0) as u32;
+                surface.blend(x, y, FRAME_HOT, a);
             }
-            let d = OUTER.sdf(px, py).abs();
-            if d > 420.0 {
-                continue;
-            }
-            let g = halo(d) * w;
-            if g <= 1.0 {
-                continue;
-            }
-            let a = g.min(240.0) as u32;
-            surface.blend(x, y, FRAME_HOT, a);
         }
     }
 
@@ -638,7 +743,15 @@ pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
     if fb.width != CANVAS_W || fb.height != CANVAS_H {
         return Err(Skip::NotMeasuredMode);
     }
-    let surface = Surface::new(fb)?;
+    // SAFETY: the loader paints one screen at a time on one thread, and the
+    // borrow ends when `paint` returns — nothing else refers to `CANVAS`.
+    let canvas = unsafe {
+        core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(CANVAS) as *mut u32,
+            CANVAS_PIXELS,
+        )
+    };
+    let surface = Surface::buffered(fb, canvas)?;
     let Some(atlas) = Atlas::parse() else {
         return Err(Skip::AtlasUnusable);
     };
@@ -647,5 +760,8 @@ pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
     header(&surface, &atlas);
     rows(&surface, &atlas);
     footer(&surface, &atlas);
+    // The screen is composed; this is the only place it reaches the
+    // framebuffer, one run of 1920 pixels per row.
+    surface.flush();
     Ok(())
 }

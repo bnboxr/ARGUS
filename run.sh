@@ -31,8 +31,8 @@
 # Environment:
 #   BOOT_TIMEOUT   seconds to let the VM run (default 45). The EMBER boot menu
 #                  is the default screen now, and it is painted procedurally at
-#                  1920x1080: that costs ~19 s under QEMU's TCG emulation
-#                  (measured 2026-11-28, qemu_to_handoff_ms=24291 with the 2 s
+#                  1920x1080: that costs ~8 s under QEMU's TCG emulation
+#                  (measured 2026-12-04, qemu_to_handoff_ms=13422 with the 2 s
 #                  menu hold), so the 12 s this used to allow was no longer
 #                  enough for the boot to reach its halt marker.
 #   OVMF_CODE      firmware code blob
