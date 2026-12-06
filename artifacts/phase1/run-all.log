@@ -1,0 +1,996 @@
+[1m[run-all] 2026-12-06T14:07:52Z[0m
+[run-all] CARGO_TARGET_DIR=/opt/argus-target
+
+[1m=== protocol GUIDs ===[0m
+PASS LOADED_IMAGE_PROTOCOL: a1:31:1b:5b:62:95:d2:11:8e:3f:00:a0:c9:69:72:3b
+PASS SIMPLE_FILE_SYSTEM_PROTOCOL: 22:5b:4e:96:59:64:d2:11:8e:39:00:a0:c9:69:72:3b
+PASS FILE_INFO_GUID: 92:6e:57:09:3f:6d:d2:11:8e:39:00:a0:c9:69:72:3b
+PASS DEVICE_PATH_PROTOCOL: 91:6e:57:09:3f:6d:d2:11:8e:39:00:a0:c9:69:72:3b
+PASS ACPI_TABLE_GUID: 30:2d:9d:eb:88:2d:d3:11:9a:16:00:90:27:3f:c1:4d
+PASS ACPI_20_TABLE_GUID: 71:e8:68:88:f1:e4:d3:11:bc:22:00:80:c7:3c:88:81
+PASS GRAPHICS_OUTPUT_PROTOCOL: de:a9:42:90:dc:23:38:4a:96:fb:7a:de:d0:80:51:6a
+
+7/7 GUIDs match the specification
+
+[1m=== build ===[0m
+[1m[build][0m cargo:  cargo 1.100.1 (3acc79c0c 2026-11-05)
+[1m[build][0m rustc:  rustc 1.100.1 (20ddd0171 2026-11-25)
+[1m[build][0m target dir: /opt/argus-target
+[1m[build][0m building kernel (x86_64-unknown-none, release)
+warning: constant `FRAME_HOT_CORE` is never used
+  --> shared/src/ember.rs:77:7
+   |
+77 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
+   |       ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DIVIDER` is never used
+  --> shared/src/ember.rs:83:7
+   |
+83 | const DIVIDER: u32 = 0x5C_2D_0E;
+   |       ^^^^^^^
+
+warning: fields `w` and `h` are never read
+   --> shared/src/ember.rs:246:5
+    |
+244 | struct Geo {
+    |        --- fields in this struct
+245 |     /// The real canvas: what the firmware's GOP actually gave us.
+246 |     w: u32,
+    |     ^
+247 |     h: u32,
+    |     ^
+    |
+    = note: `Geo` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: `argus-shared` (lib) generated 3 warnings
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.03s
+[1m[build][0m building bootloader (x86_64-unknown-uefi, release)
+warning: constant `FRAME_HOT_CORE` is never used
+  --> shared/src/ember.rs:77:7
+   |
+77 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
+   |       ^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `DIVIDER` is never used
+  --> shared/src/ember.rs:83:7
+   |
+83 | const DIVIDER: u32 = 0x5C_2D_0E;
+   |       ^^^^^^^
+
+warning: fields `w` and `h` are never read
+   --> shared/src/ember.rs:246:5
+    |
+244 | struct Geo {
+    |        --- fields in this struct
+245 |     /// The real canvas: what the firmware's GOP actually gave us.
+246 |     w: u32,
+    |     ^
+247 |     h: u32,
+    |     ^
+    |
+    = note: `Geo` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: `argus-shared` (lib) generated 3 warnings
+warning: unexpected `cfg` condition name: `argus_test_ab_commit`
+    --> bootloader/src/main.rs:2775:7
+     |
+2775 | #[cfg(argus_test_ab_commit)]
+     |       ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: expected names are: `argus_test_corrupt_bootinfo`, `docsrs`, `feature`, and `test` and 34 more
+     = help: consider using a Cargo feature instead
+     = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+              [lints.rust]
+              unexpected_cfgs = { level = "warn", check-cfg = ['cfg(argus_test_ab_commit)'] }
+     = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(argus_test_ab_commit)");` to the top of the `build.rs`
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: `#[warn(unexpected_cfgs)]` on by default
+
+warning: unexpected `cfg` condition name: `argus_test_ab_commit`
+    --> bootloader/src/main.rs:2779:7
+     |
+2779 | #[cfg(argus_test_ab_commit)]
+     |       ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: consider using a Cargo feature instead
+     = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+              [lints.rust]
+              unexpected_cfgs = { level = "warn", check-cfg = ['cfg(argus_test_ab_commit)'] }
+     = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(argus_test_ab_commit)");` to the top of the `build.rs`
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `argus_test_ab_commit`
+    --> bootloader/src/main.rs:2814:7
+     |
+2814 | #[cfg(argus_test_ab_commit)]
+     |       ^^^^^^^^^^^^^^^^^^^^
+     |
+     = help: consider using a Cargo feature instead
+     = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+              [lints.rust]
+              unexpected_cfgs = { level = "warn", check-cfg = ['cfg(argus_test_ab_commit)'] }
+     = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(argus_test_ab_commit)");` to the top of the `build.rs`
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: unexpected `cfg` condition name: `argus_test_ab_commit`
+   --> bootloader/src/main.rs:684:11
+    |
+684 |     #[cfg(argus_test_ab_commit)]
+    |           ^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: consider using a Cargo feature instead
+    = help: or consider adding in `Cargo.toml` the `check-cfg` lint config for the lint:
+             [lints.rust]
+             unexpected_cfgs = { level = "warn", check-cfg = ['cfg(argus_test_ab_commit)'] }
+    = help: or consider adding `println!("cargo::rustc-check-cfg=cfg(argus_test_ab_commit)");` to the top of the `build.rs`
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+
+warning: value assigned to `last` is never read
+   --> bootloader/src/ab.rs:458:20
+    |
+458 |     let mut last = "not_attempted";
+    |                    ^^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+466 |             last = reason;
+    |             ------------- `last` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+   --> bootloader/src/main.rs:468:9
+    |
+468 |     let mut boot_slot: u8;
+    |         ----^^^^^^^^^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: value assigned to `action` is never read
+   --> bootloader/src/main.rs:469:22
+    |
+469 |     let mut action = AbAction::None;
+    |                      ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+486 |             action = AbAction::Bootstrap;
+    |             ---------------------------- `action` is overwritten here before the previous value is read
+
+warning: constant `BLOCK_IO_PROTOCOL` is never used
+  --> bootloader/src/fat.rs:24:11
+   |
+24 | pub const BLOCK_IO_PROTOCOL: Guid = Guid::new(
+   |           ^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `ESP_TYPE_GUID` is never used
+  --> bootloader/src/fat.rs:34:7
+   |
+34 | const ESP_TYPE_GUID: [u8; 16] = [
+   |       ^^^^^^^^^^^^^
+
+warning: constant `FAT32_EOC` is never used
+  --> bootloader/src/fat.rs:40:7
+   |
+40 | const FAT32_EOC: u32 = 0x0FFF_FFF8;
+   |       ^^^^^^^^^
+
+warning: constant `FAT32_MASK` is never used
+  --> bootloader/src/fat.rs:41:7
+   |
+41 | const FAT32_MASK: u32 = 0x0FFF_FFFF;
+   |       ^^^^^^^^^^
+
+warning: struct `BlockIoMedia` is never constructed
+  --> bootloader/src/fat.rs:44:12
+   |
+44 | pub struct BlockIoMedia {
+   |            ^^^^^^^^^^^^
+
+warning: struct `BlockIo` is never constructed
+  --> bootloader/src/fat.rs:57:12
+   |
+57 | pub struct BlockIo {
+   |            ^^^^^^^
+
+warning: enum `FatError` is never used
+  --> bootloader/src/fat.rs:68:10
+   |
+68 | pub enum FatError {
+   |          ^^^^^^^^
+
+warning: method `code` is never used
+  --> bootloader/src/fat.rs:79:18
+   |
+78 | impl FatError {
+   | ------------- method in this implementation
+79 |     pub const fn code(self) -> &'static str {
+   |                  ^^^^
+
+warning: struct `Volume` is never constructed
+  --> bootloader/src/fat.rs:94:12
+   |
+94 | pub struct Volume {
+   |            ^^^^^^
+
+warning: function `u16_at` is never used
+   --> bootloader/src/fat.rs:110:4
+    |
+110 | fn u16_at(b: &[u8], o: usize) -> u16 {
+    |    ^^^^^^
+
+warning: function `u32_at` is never used
+   --> bootloader/src/fat.rs:113:4
+    |
+113 | fn u32_at(b: &[u8], o: usize) -> u32 {
+    |    ^^^^^^
+
+warning: function `u64_at` is never used
+   --> bootloader/src/fat.rs:116:4
+    |
+116 | fn u64_at(b: &[u8], o: usize) -> u64 {
+    |    ^^^^^^
+
+warning: methods `first_data_sector`, `cluster_lba`, `read_sectors`, and `next_cluster` are never used
+   --> bootloader/src/fat.rs:123:8
+    |
+122 | impl Volume {
+    | ----------- methods in this implementation
+123 |     fn first_data_sector(&self) -> u64 {
+    |        ^^^^^^^^^^^^^^^^^
+...
+131 |     fn cluster_lba(&self, cluster: u32) -> u64 {
+    |        ^^^^^^^^^^^
+...
+135 |     fn read_sectors(&self, lba: u64, count: usize, out: *mut u8) -> Result<(), FatError> {
+    |        ^^^^^^^^^^^^
+...
+149 |     fn next_cluster(&self, cluster: u32, sector: &mut [u8; 4096]) -> Result<u32, FatError> {
+    |        ^^^^^^^^^^^^
+
+warning: function `probe` is never used
+   --> bootloader/src/fat.rs:165:4
+    |
+165 | fn probe(bio: *mut BlockIo) -> Option<Volume> {
+    |    ^^^^^
+
+warning: function `find_volumes` is never used
+   --> bootloader/src/fat.rs:336:8
+    |
+336 | pub fn find_volumes(bs: &BootServices, out: &mut [Option<Volume>]) -> usize {
+    |        ^^^^^^^^^^^^
+
+warning: function `read_root_file` is never used
+   --> bootloader/src/fat.rs:380:8
+    |
+380 | pub fn read_root_file(
+    |        ^^^^^^^^^^^^^^
+
+warning: function `write_two_copy_file` is never used
+   --> bootloader/src/security.rs:242:8
+    |
+242 | pub fn write_two_copy_file(
+    |        ^^^^^^^^^^^^^^^^^^^
+
+warning: field `floor_present` is never read
+   --> bootloader/src/security.rs:515:9
+    |
+512 | pub struct BootState {
+    |            --------- field in this struct
+...
+515 |     pub floor_present: bool,
+    |         ^^^^^^^^^^^^^
+
+warning: `argus-bootloader` (bin "argus-bootloader") generated 25 warnings (run `cargo fix --bin "argus-bootloader" -p argus-bootloader` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+[1m[build][0m building the manifest signer (host)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.01s
+[1m[build][0m assembling ESP at /home/team/shared/argus/dist/esp
+[1m[build][0m creating initrd image
+[1m[build][0m writing boot config
+[1m[build][0m signing slot manifests (security_version=2, test key)
+signed: /home/team/shared/argus/dist/esp/ARGUS/SLOT/A/ARGUS.MF slot=A security_version=2 manifest_version=1 slot_generation=1 key_id=a6f3c213903d4febbf9ef2d132a05659
+  kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e kernel_len=1332872
+  config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 config_len=120
+  initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 min_loader_version=3
+  payload_digest=ce3c284677cb99b8c40dae0b816bcfd76dca48475c2db3c96368309cd0250012
+  signature=b18884944207ea912f45a6e65f49de25
+signed: /home/team/shared/argus/dist/esp/ARGUS/SLOT/B/ARGUS.MF slot=B security_version=2 manifest_version=1 slot_generation=1 key_id=a6f3c213903d4febbf9ef2d132a05659
+  kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e kernel_len=1332872
+  config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 config_len=120
+  initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 min_loader_version=3
+  payload_digest=a982ae635687a9965bf4f2c5c58e4a423a0ff461c31d6de5073e3437c9f313e5
+  signature=a5ad40553fa11d654ebc712aad9336c4
+[1m[build][0m seeding the anti-replay floor at 1
+floor file: /home/team/shared/argus/dist/esp/ARGUS/FLOOR seq=1 floor=1
+[1m[build][0m cross-checking the signed manifests on the host
+VERIFIED slot=A security_version=2 manifest_version=1 kernel_len=1332872 config_len=120
+VERIFIED slot=B security_version=2 manifest_version=1 kernel_len=1332872 config_len=120
+[1m[build][0m creating FAT32 ESP volume (64 MiB)
+[1m[build][0m verifying the FAT volume read back from disk
+[1m[build][0m creating GPT disk image /home/team/shared/argus/dist/argus-disk.img (68 MiB)
+[1m[build][0m verifying image contents (partition extracted and compared byte for byte)
+[1m[build][0m OK
+
+  loader   /home/team/shared/argus/dist/BOOTX64.EFI  (420352 bytes)
+  kernel   /home/team/shared/argus/dist/ARGUSKRN.ELF  (1332872 bytes)
+  initrd   /home/team/shared/argus/dist/INITRD.BIN  (4096 bytes)
+  manifest /home/team/shared/argus/dist/ARGUS.MF  (473 bytes, security_version=2)
+  image    /home/team/shared/argus/dist/argus-disk.img  (71303168 bytes)
+  build    17.30 s (wall clock, measured)
+
+  next: ./run.sh
+
+
+[1m=== boot (positive) ===[0m
+[1m[run][0m firmware: /usr/share/OVMF/OVMF_CODE_4M.fd
+[1m[run][0m vars:     /home/team/shared/argus/artifacts/OVMF_VARS.run.fd (kept from the previous run: NVRAM (ArgusBootConfirm) survives)
+[1m[run][0m image:    /home/team/shared/argus/dist/argus-disk.img  (mtime 2026-12-06T14:08:01Z, built, not rebuilt)
+[1m[run][0m manifest: /home/team/shared/argus/dist/ARGUS.MF  (473 bytes, signed on the host)
+[1m[run][0m drive:    if=virtio
+[1m[run][0m log:      /home/team/shared/argus/artifacts/boot.log
+[1m[run][0m timeout:  45s
+[1m[run][0m qemu-system-x86_64 -machine q35 -m 128M -cpu max -drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,unit=1,file=/home/team/shared/argus/artifacts/OVMF_VARS.run.fd -drive file=/home/team/shared/argus/dist/argus-disk.img,format=raw,if=virtio -serial stdio -display none -no-reboot -no-shutdown
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
+BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
+[ARGUS-LOADER] stage=serial event=init port=0x3f8 baud=115200 uart_present=1
+[ARGUS-LOADER] stage=banner event=start name=ARGUS loader=uefi-x86_64 version=0.3.0 abi_version=2
+[ARGUS-LOADER] stage=banner event=system_table revision=0x20046 config_entries=11 boot_services=0x7eaff00
+[ARGUS-LOADER] stage=banner event=watchdog_disabled status=0x0
+[ARGUS-LOADER] stage=reserve index=0 kind=memmap_buffer start=0x6182018 len=0x10000 end=0x6192018
+[ARGUS-LOADER] stage=memmap event=received entries=130 bytes=6240 descriptor_size=48 descriptor_version=0x1 map_key=0xa49
+[ARGUS-LOADER] stage=memmap entry=0 type=3 name=BootServicesCode start=0x0 pages=1 end=0x1000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=1 type=7 name=ConventionalMemory start=0x1000 pages=159 end=0xa0000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=2 type=7 name=ConventionalMemory start=0x100000 pages=1792 end=0x800000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=3 type=10 name=ACPIMemoryNVS start=0x800000 pages=8 end=0x808000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=4 type=7 name=ConventionalMemory start=0x808000 pages=3 end=0x80b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=5 type=10 name=ACPIMemoryNVS start=0x80b000 pages=1 end=0x80c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=6 type=7 name=ConventionalMemory start=0x80c000 pages=4 end=0x810000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=7 type=10 name=ACPIMemoryNVS start=0x810000 pages=240 end=0x900000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=8 type=4 name=BootServicesData start=0x900000 pages=3712 end=0x1780000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=9 type=7 name=ConventionalMemory start=0x1780000 pages=10229 end=0x3f75000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=10 type=4 name=BootServicesData start=0x3f75000 pages=32 end=0x3f95000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=11 type=7 name=ConventionalMemory start=0x3f95000 pages=6405 end=0x589a000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=12 type=1 name=LoaderCode start=0x589a000 pages=2194 end=0x612c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=13 type=7 name=ConventionalMemory start=0x612c000 pages=86 end=0x6182000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=14 type=2 name=LoaderData start=0x6182000 pages=17 end=0x6193000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=15 type=4 name=BootServicesData start=0x6193000 pages=2043 end=0x698e000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=16 type=3 name=BootServicesCode start=0x698e000 pages=180 end=0x6a42000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=17 type=4 name=BootServicesData start=0x6a42000 pages=37 end=0x6a67000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=18 type=7 name=ConventionalMemory start=0x6a67000 pages=2 end=0x6a69000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=19 type=4 name=BootServicesData start=0x6a69000 pages=6 end=0x6a6f000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=20 type=7 name=ConventionalMemory start=0x6a6f000 pages=3 end=0x6a72000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=21 type=3 name=BootServicesCode start=0x6a72000 pages=225 end=0x6b53000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=22 type=4 name=BootServicesData start=0x6b53000 pages=101 end=0x6bb8000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=23 type=3 name=BootServicesCode start=0x6bb8000 pages=9 end=0x6bc1000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=24 type=4 name=BootServicesData start=0x6bc1000 pages=5 end=0x6bc6000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=25 type=3 name=BootServicesCode start=0x6bc6000 pages=32 end=0x6be6000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=26 type=4 name=BootServicesData start=0x6be6000 pages=2 end=0x6be8000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=27 type=3 name=BootServicesCode start=0x6be8000 pages=10 end=0x6bf2000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=28 type=4 name=BootServicesData start=0x6bf2000 pages=1 end=0x6bf3000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=29 type=3 name=BootServicesCode start=0x6bf3000 pages=8 end=0x6bfb000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=30 type=4 name=BootServicesData start=0x6bfb000 pages=1 end=0x6bfc000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=31 type=3 name=BootServicesCode start=0x6bfc000 pages=16 end=0x6c0c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=32 type=4 name=BootServicesData start=0x6c0c000 pages=3 end=0x6c0f000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=33 type=3 name=BootServicesCode start=0x6c0f000 pages=3 end=0x6c12000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=34 type=4 name=BootServicesData start=0x6c12000 pages=7 end=0x6c19000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=35 type=3 name=BootServicesCode start=0x6c19000 pages=18 end=0x6c2b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=36 type=4 name=BootServicesData start=0x6c2b000 pages=9 end=0x6c34000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=37 type=3 name=BootServicesCode start=0x6c34000 pages=14 end=0x6c42000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=38 type=4 name=BootServicesData start=0x6c42000 pages=15 end=0x6c51000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=39 type=3 name=BootServicesCode start=0x6c51000 pages=11 end=0x6c5c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=40 type=4 name=BootServicesData start=0x6c5c000 pages=11 end=0x6c67000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=41 type=3 name=BootServicesCode start=0x6c67000 pages=22 end=0x6c7d000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=42 type=4 name=BootServicesData start=0x6c7d000 pages=9 end=0x6c86000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=43 type=3 name=BootServicesCode start=0x6c86000 pages=36 end=0x6caa000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=44 type=4 name=BootServicesData start=0x6caa000 pages=3 end=0x6cad000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=45 type=3 name=BootServicesCode start=0x6cad000 pages=20 end=0x6cc1000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=46 type=4 name=BootServicesData start=0x6cc1000 pages=7 end=0x6cc8000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=47 type=3 name=BootServicesCode start=0x6cc8000 pages=25 end=0x6ce1000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=48 type=4 name=BootServicesData start=0x6ce1000 pages=3 end=0x6ce4000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=49 type=3 name=BootServicesCode start=0x6ce4000 pages=6 end=0x6cea000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=50 type=4 name=BootServicesData start=0x6cea000 pages=2 end=0x6cec000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=51 type=3 name=BootServicesCode start=0x6cec000 pages=19 end=0x6cff000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=52 type=4 name=BootServicesData start=0x6cff000 pages=5 end=0x6d04000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=53 type=3 name=BootServicesCode start=0x6d04000 pages=22 end=0x6d1a000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=54 type=4 name=BootServicesData start=0x6d1a000 pages=2 end=0x6d1c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=55 type=3 name=BootServicesCode start=0x6d1c000 pages=13 end=0x6d29000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=56 type=4 name=BootServicesData start=0x6d29000 pages=3 end=0x6d2c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=57 type=3 name=BootServicesCode start=0x6d2c000 pages=6 end=0x6d32000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=58 type=4 name=BootServicesData start=0x6d32000 pages=2 end=0x6d34000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=59 type=3 name=BootServicesCode start=0x6d34000 pages=1 end=0x6d35000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=60 type=4 name=BootServicesData start=0x6d35000 pages=1 end=0x6d36000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=61 type=3 name=BootServicesCode start=0x6d36000 pages=5 end=0x6d3b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=62 type=4 name=BootServicesData start=0x6d3b000 pages=5 end=0x6d40000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=63 type=3 name=BootServicesCode start=0x6d40000 pages=12 end=0x6d4c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=64 type=4 name=BootServicesData start=0x6d4c000 pages=2 end=0x6d4e000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=65 type=3 name=BootServicesCode start=0x6d4e000 pages=29 end=0x6d6b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=66 type=4 name=BootServicesData start=0x6d6b000 pages=1 end=0x6d6c000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=67 type=3 name=BootServicesCode start=0x6d6c000 pages=10 end=0x6d76000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=68 type=4 name=BootServicesData start=0x6d76000 pages=1 end=0x6d77000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=69 type=3 name=BootServicesCode start=0x6d77000 pages=1 end=0x6d78000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=70 type=4 name=BootServicesData start=0x6d78000 pages=2 end=0x6d7a000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=71 type=3 name=BootServicesCode start=0x6d7a000 pages=21 end=0x6d8f000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=72 type=4 name=BootServicesData start=0x6d8f000 pages=3 end=0x6d92000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=73 type=3 name=BootServicesCode start=0x6d92000 pages=2 end=0x6d94000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=74 type=4 name=BootServicesData start=0x6d94000 pages=2 end=0x6d96000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=75 type=3 name=BootServicesCode start=0x6d96000 pages=7 end=0x6d9d000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=76 type=4 name=BootServicesData start=0x6d9d000 pages=8 end=0x6da5000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=77 type=3 name=BootServicesCode start=0x6da5000 pages=4 end=0x6da9000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=78 type=4 name=BootServicesData start=0x6da9000 pages=6 end=0x6daf000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=79 type=3 name=BootServicesCode start=0x6daf000 pages=1 end=0x6db0000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=80 type=4 name=BootServicesData start=0x6db0000 pages=1 end=0x6db1000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=81 type=3 name=BootServicesCode start=0x6db1000 pages=62 end=0x6def000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=82 type=4 name=BootServicesData start=0x6def000 pages=3 end=0x6df2000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=83 type=3 name=BootServicesCode start=0x6df2000 pages=4 end=0x6df6000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=84 type=4 name=BootServicesData start=0x6df6000 pages=7 end=0x6dfd000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=85 type=3 name=BootServicesCode start=0x6dfd000 pages=3 end=0x6e00000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=86 type=4 name=BootServicesData start=0x6e00000 pages=513 end=0x7001000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=87 type=3 name=BootServicesCode start=0x7001000 pages=8 end=0x7009000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=88 type=4 name=BootServicesData start=0x7009000 pages=5 end=0x700e000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=89 type=6 name=RuntimeServicesData start=0x700e000 pages=193 end=0x70cf000 attr=0x800000000000000f
+[ARGUS-LOADER] stage=memmap entry=90 type=3 name=BootServicesCode start=0x70cf000 pages=21 end=0x70e4000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=91 type=4 name=BootServicesData start=0x70e4000 pages=2 end=0x70e6000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=92 type=3 name=BootServicesCode start=0x70e6000 pages=4 end=0x70ea000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=93 type=4 name=BootServicesData start=0x70ea000 pages=2 end=0x70ec000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=94 type=3 name=BootServicesCode start=0x70ec000 pages=8 end=0x70f4000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=95 type=4 name=BootServicesData start=0x70f4000 pages=1 end=0x70f5000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=96 type=3 name=BootServicesCode start=0x70f5000 pages=1 end=0x70f6000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=97 type=4 name=BootServicesData start=0x70f6000 pages=1 end=0x70f7000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=98 type=3 name=BootServicesCode start=0x70f7000 pages=1 end=0x70f8000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=99 type=4 name=BootServicesData start=0x70f8000 pages=1 end=0x70f9000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=100 type=3 name=BootServicesCode start=0x70f9000 pages=3 end=0x70fc000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=101 type=4 name=BootServicesData start=0x70fc000 pages=2 end=0x70fe000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=102 type=3 name=BootServicesCode start=0x70fe000 pages=23 end=0x7115000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=103 type=4 name=BootServicesData start=0x7115000 pages=2 end=0x7117000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=104 type=3 name=BootServicesCode start=0x7117000 pages=2 end=0x7119000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=105 type=4 name=BootServicesData start=0x7119000 pages=1042 end=0x752b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=106 type=3 name=BootServicesCode start=0x752b000 pages=4 end=0x752f000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=107 type=4 name=BootServicesData start=0x752f000 pages=2 end=0x7531000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=108 type=3 name=BootServicesCode start=0x7531000 pages=6 end=0x7537000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=109 type=4 name=BootServicesData start=0x7537000 pages=6 end=0x753d000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=110 type=3 name=BootServicesCode start=0x753d000 pages=10 end=0x7547000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=111 type=4 name=BootServicesData start=0x7547000 pages=1 end=0x7548000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=112 type=3 name=BootServicesCode start=0x7548000 pages=5 end=0x754d000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=113 type=4 name=BootServicesData start=0x754d000 pages=928 end=0x78ed000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=114 type=6 name=RuntimeServicesData start=0x78ed000 pages=256 end=0x79ed000 attr=0x800000000000000f
+[ARGUS-LOADER] stage=memmap entry=115 type=5 name=RuntimeServicesCode start=0x79ed000 pages=256 end=0x7aed000 attr=0x800000000000000f
+[ARGUS-LOADER] stage=memmap entry=116 type=0 name=Reserved start=0x7aed000 pages=128 end=0x7b6d000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=117 type=9 name=ACPIReclaimMemory start=0x7b6d000 pages=18 end=0x7b7f000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=118 type=10 name=ACPIMemoryNVS start=0x7b7f000 pages=128 end=0x7bff000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=119 type=4 name=BootServicesData start=0x7bff000 pages=513 end=0x7e00000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=120 type=7 name=ConventionalMemory start=0x7e00000 pages=119 end=0x7e77000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=121 type=4 name=BootServicesData start=0x7e77000 pages=32 end=0x7e97000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=122 type=3 name=BootServicesCode start=0x7e97000 pages=51 end=0x7eca000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=123 type=4 name=BootServicesData start=0x7eca000 pages=17 end=0x7edb000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=124 type=3 name=BootServicesCode start=0x7edb000 pages=25 end=0x7ef4000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=125 type=6 name=RuntimeServicesData start=0x7ef4000 pages=132 end=0x7f78000 attr=0x800000000000000f
+[ARGUS-LOADER] stage=memmap entry=126 type=10 name=ACPIMemoryNVS start=0x7f78000 pages=136 end=0x8000000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=127 type=0 name=Reserved start=0xe0000000 pages=65536 end=0xf0000000 attr=0x1
+[ARGUS-LOADER] stage=memmap entry=128 type=11 name=MemoryMappedIO start=0xffc00000 pages=1024 end=0x100000000 attr=0x8000000000000001
+[ARGUS-LOADER] stage=memmap entry=129 type=0 name=Reserved start=0xfd00000000 pages=3145728 end=0x10000000000 attr=0x0
+[ARGUS-LOADER] stage=memmap event=summary entries=130 copied=130 usable_bytes=0x79c8000 clamped=0
+[ARGUS-LOADER] stage=acpi event=found pass=1 phys=0x7b7e014 revision=2 length=36 checksum_sum=0x00 valid=1
+[ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=screen-cfg event=absent path=\ARGUS\SCREEN.CFG reason=not_found
+[ARGUS-LOADER] stage=gop event=mode-query index=0 resolution=1280x800 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=1 resolution=640x480 stride=640 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=2 resolution=800x480 stride=800 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=3 resolution=800x600 stride=800 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=4 resolution=832x624 stride=832 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=5 resolution=960x640 stride=960 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=6 resolution=1024x600 stride=1024 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=7 resolution=1024x768 stride=1024 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=8 resolution=1152x864 stride=1152 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=9 resolution=1152x870 stride=1152 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=10 resolution=1280x720 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=11 resolution=1280x760 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=12 resolution=1280x768 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=13 resolution=1280x960 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=14 resolution=1280x1024 stride=1280 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=15 resolution=1360x768 stride=1360 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=16 resolution=1366x768 stride=1366 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=17 resolution=1400x1050 stride=1400 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=18 resolution=1440x900 stride=1440 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=19 resolution=1600x900 stride=1600 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=20 resolution=1600x1200 stride=1600 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=21 resolution=1680x1050 stride=1680 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=22 resolution=1920x1080 stride=1920 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=23 resolution=1920x1200 stride=1920 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=24 resolution=1920x1440 stride=1920 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=25 resolution=2000x2000 stride=2000 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=26 resolution=2048x1536 stride=2048 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=27 resolution=2048x2048 stride=2048 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=28 resolution=2560x1440 stride=2560 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-query index=29 resolution=2560x1600 stride=2560 format=BGRx8
+[ARGUS-LOADER] stage=gop event=mode-set index=22 resolution=1920x1080 preferred=1 rank=0 status=0x0 result=OK
+[ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
+[ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
+[ARGUS-LOADER] stage=volume event=loaded_image base=0x589a000 size=0x892000 device_handle=0x686b598
+[ARGUS-LOADER] stage=reserve index=1 kind=loader_image start=0x589a000 len=0x892000 end=0x612c000
+[ARGUS-LOADER] stage=reserve index=2 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
+[ARGUS-LOADER] stage=reserve index=3 kind=jump_stack start=0x5902000 len=0x2000 end=0x5904000
+[ARGUS-LOADER] stage=volume event=probe route=loaded_image_device_handle handle=0x686b598 found=1
+[ARGUS-LOADER] stage=volume event=found route=loaded_image_device_handle
+[ARGUS-AB] stage=meta event=absent path=\ARGUS\AB.META detail="cannot read the metadata file" reason=not_found code=E_AB_ABSENT
+[ARGUS-AB] stage=meta event=bootstrap_pending slot=A detail="no AB.META; this slot becomes STABLE if it verifies"
+[ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=2 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x56101ce0243ed35c attributes=0x7
+[ARGUS-LOADER] stage=manifest event=parsed bytes=473 fmt_version=1 manifest_version=1 slot=A slot_generation=1 security_version=2 min_loader_version=3 issued_counter=1
+[ARGUS-LOADER] stage=manifest event=digests payload_digest=ce3c284677cb99b8c40dae0b816bcfd76dca48475c2db3c96368309cd0250012 kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0
+[ARGUS-LOADER] stage=manifest event=key expected_id=a6f3c213903d4febbf9ef2d132a05659 constant_id=a6f3c213903d4febbf9ef2d132a05659 constant_matches=1
+[ARGUS-LOADER] stage=manifest event=signature result=VALID alg=rsa2048-pkcs1v15-sha256 key_id=a6f3c213903d4febbf9ef2d132a05659 sig_len=256
+[ARGUS-LOADER] stage=manifest event=verified result=ACCEPT slot=A security_version=2 manifest_version=1
+[ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
+[ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+[ARGUS-LOADER] stage=config result=MATCH path=\ARGUS\BOOT.CFG sha256=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 bytes=120
+[ARGUS-LOADER] stage=kernel-read event=ok path=\ARGUS\SLOT\A\KERNEL.ELF bytes=1332872 buffer=0x5754018
+[ARGUS-LOADER] stage=reserve index=4 kind=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
+[ARGUS-LOADER] stage=kernel-digest result=MATCH sha256=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872 source=signed_manifest
+[ARGUS-LOADER] stage=elf-validate result=ACCEPT entry=0x1000000 segments=4 phnum=6 image_bytes=27863
+[ARGUS-AB] stage=confirm event=unmatched detail="no AB.META to match the record against"
+[ARGUS-AB] stage=bootstrap event=begin seq=1 state=STABLE slot=A bytes=8192
+[ARGUS-AB] stage=bootstrap event=copy_written copy=A seq=1 offset=0x0 verified=1
+[ARGUS-AB] stage=bootstrap event=copy_written copy=B seq=1 offset=0x1000 verified=1
+[ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2 state=STABLE default=A
+[ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap slot=A seq=1
+[ARGUS-LOADER] stage=initrd event=loaded path=\INITRD.BIN phys=0x616d000 len=0x1000 pages=1
+[ARGUS-LOADER] stage=initrd-digest result=MATCH sha256=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 bytes=4096
+[ARGUS-LOADER] stage=elf-load segment=0 paddr=0x1000000 vaddr=0x1000000 file_offset=0x1000 filesz=0x48cf memsz=0x48cf flags=0x5
+[ARGUS-LOADER] stage=elf-load segment=1 paddr=0x10048d0 vaddr=0x10048d0 file_offset=0x58d0 filesz=0x21f8 memsz=0x21f8 flags=0x4
+[ARGUS-LOADER] stage=elf-load segment=2 paddr=0x1006ac8 vaddr=0x1006ac8 file_offset=0x7ac8 filesz=0x108 memsz=0x108 flags=0x6
+[ARGUS-LOADER] stage=elf-load segment=3 paddr=0x1006bd0 vaddr=0x1006bd0 file_offset=0x7bd0 filesz=0x108 memsz=0x4150 flags=0x6
+[ARGUS-LOADER] stage=elf-load segment=0 result=COPIED dst=0x1000000 from_file=0x1000 zero_filled=0x0
+[ARGUS-LOADER] stage=elf-load segment=1 result=COPIED dst=0x10048d0 from_file=0x58d0 zero_filled=0x0
+[ARGUS-LOADER] stage=elf-load segment=2 result=COPIED dst=0x1006ac8 from_file=0x7ac8 zero_filled=0x0
+[ARGUS-LOADER] stage=elf-load segment=3 result=COPIED dst=0x1006bd0 from_file=0x7bd0 zero_filled=0x4048
+[ARGUS-LOADER] stage=bootinfo event=image_hashed segments=4 bytes=27863 sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7 source=copied_memory
+[ARGUS-LOADER] stage=bootinfo field=confirm expected=1 fmt=1 slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x6f0bb8e31ddc07d7
+[ARGUS-LOADER] stage=bootinfo field=memory_map count=130 capacity=192 desc_size=48 map_key=0xa49
+[ARGUS-LOADER] stage=bootinfo field=acpi present=1 rsdp=0x7b7e014 revision=2 checksum=0x00
+[ARGUS-LOADER] stage=bootinfo field=framebuffer phys=0x80000000 width=1920 height=1080 stride=1920 format=BGRx8 size=0x7e9000
+[ARGUS-LOADER] stage=bootinfo field=initrd phys=0x616d000 len=0x1000
+[ARGUS-LOADER] stage=bootinfo field=kernel_phys start=0x1000000 len=0xad20 phnum=6
+[ARGUS-LOADER] stage=bootinfo field=loader_reserved count=5
+[ARGUS-LOADER] stage=bootinfo field=boot_slot value=0 boot_reason=cold_boot
+[ARGUS-LOADER] stage=bootinfo field=debug_serial port=0x3f8 baud=115200 present=1
+[ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
+[ARGUS-LOADER] stage=bootmenu event=default path=\ARGUS\BOOTMENU.CFG reason=not_found theme=ember source=default
+[ARGUS-LOADER] stage=bootmenu event=painted path=\ARGUS\BOOTMENU.CFG canvas=1920x1080 atlas=host-generated theme=ember source=default
+[ARGUS-LOADER] stage=bootmenu event=hold result=timeout hold_ms=2000 action=launch_default
+[ARGUS-LOADER] stage=exit-boot-services event=attempt n=1 map_key=0xa49
+[ARGUS-LOADER] stage=exit-boot-services event=attempt n=2 map_key=0xad8
+[ARGUS-LOADER] stage=exit-boot-services result=EFI_SUCCESS status=0x0 map_key=0xad8
+[ARGUS-LOADER] stage=bootinfo event=sealed address=0x5904000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0x80fa806a flags=0x1c
+[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5904000 abi=sysv-x86_64 arg0=rdi checksum=0x80fa806a
+[ARGUS-KERNEL] stage=entry event=start name=ARGUS kernel=x86_64 version=0.3.0 abi_version=2 uart_present=1
+[ARGUS-KERNEL] stage=entry event=running rip_is_kernel_text=1 identity_mapped=1
+[ARGUS-KERNEL] stage=entry event=banner "ARGUS kernel is alive"
+[ARGUS-KERNEL] stage=bootinfo event=received address=0x5904000 magic=0x4152475553000002 abi_version=2 abi_size=7152
+[ARGUS-KERNEL] stage=bootinfo event=checksum_ok carried=0x80fa806a computed=0x80fa806a covered_bytes=7152
+[ARGUS-KERNEL] stage=bootinfo field=magic value=0x4152475553000002
+[ARGUS-KERNEL] stage=bootinfo field=abi_version value=2
+[ARGUS-KERNEL] stage=bootinfo field=abi_size value=7152
+[ARGUS-KERNEL] stage=bootinfo field=flags value=0x1c memmap_clamped=0 reserved_clamped=0 framebuffer=1 acpi=1 initrd=1 test_corrupted=0
+[ARGUS-KERNEL] stage=bootinfo field=checksum value=0x80fa806a verified=1
+[ARGUS-KERNEL] stage=bootinfo field=boot_tsc value=0x1113a4c44
+[ARGUS-KERNEL] stage=bootinfo field=kernel_entry value=0x1000000
+[ARGUS-KERNEL] stage=bootinfo field=kernel_image_bytes value=0x6cd7
+[ARGUS-KERNEL] stage=bootinfo field=segment_count value=4 kernel_phnum=6
+[ARGUS-KERNEL] stage=bootinfo field=kernel_phys start=0x1000000 len=0xad20 end=0x100ad20 phnum=6
+[ARGUS-KERNEL] stage=bootinfo field=segments[0] vaddr=0x1000000 paddr=0x1000000 filesz=0x48cf memsz=0x48cf flags=0x5
+[ARGUS-KERNEL] stage=bootinfo field=segments[1] vaddr=0x10048d0 paddr=0x10048d0 filesz=0x21f8 memsz=0x21f8 flags=0x4
+[ARGUS-KERNEL] stage=bootinfo field=segments[2] vaddr=0x1006ac8 paddr=0x1006ac8 filesz=0x108 memsz=0x108 flags=0x6
+[ARGUS-KERNEL] stage=bootinfo field=segments[3] vaddr=0x1006bd0 paddr=0x1006bd0 filesz=0x108 memsz=0x4150 flags=0x6
+[ARGUS-KERNEL] stage=bootinfo field=memory_map_meta count=130 capacity=192 desc_size=48 desc_version=0x1 map_key=0xad8
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[0] type=3 name=BootServicesCode start=0x0 len=0x1000 end=0x1000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[1] type=7 name=ConventionalMemory start=0x1000 len=0x9f000 end=0xa0000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[2] type=7 name=ConventionalMemory start=0x100000 len=0x700000 end=0x800000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[3] type=10 name=ACPIMemoryNVS start=0x800000 len=0x8000 end=0x808000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[4] type=7 name=ConventionalMemory start=0x808000 len=0x3000 end=0x80b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[5] type=10 name=ACPIMemoryNVS start=0x80b000 len=0x1000 end=0x80c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[6] type=7 name=ConventionalMemory start=0x80c000 len=0x4000 end=0x810000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[7] type=10 name=ACPIMemoryNVS start=0x810000 len=0xf0000 end=0x900000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[8] type=4 name=BootServicesData start=0x900000 len=0xe80000 end=0x1780000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[9] type=7 name=ConventionalMemory start=0x1780000 len=0x27f5000 end=0x3f75000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[10] type=4 name=BootServicesData start=0x3f75000 len=0x20000 end=0x3f95000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[11] type=7 name=ConventionalMemory start=0x3f95000 len=0x1905000 end=0x589a000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[12] type=1 name=LoaderCode start=0x589a000 len=0x892000 end=0x612c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[13] type=7 name=ConventionalMemory start=0x612c000 len=0x56000 end=0x6182000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[14] type=2 name=LoaderData start=0x6182000 len=0x11000 end=0x6193000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[15] type=4 name=BootServicesData start=0x6193000 len=0x7fb000 end=0x698e000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[16] type=3 name=BootServicesCode start=0x698e000 len=0xb4000 end=0x6a42000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[17] type=4 name=BootServicesData start=0x6a42000 len=0x25000 end=0x6a67000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[18] type=7 name=ConventionalMemory start=0x6a67000 len=0x2000 end=0x6a69000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[19] type=4 name=BootServicesData start=0x6a69000 len=0x6000 end=0x6a6f000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[20] type=7 name=ConventionalMemory start=0x6a6f000 len=0x3000 end=0x6a72000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[21] type=3 name=BootServicesCode start=0x6a72000 len=0xe1000 end=0x6b53000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[22] type=4 name=BootServicesData start=0x6b53000 len=0x65000 end=0x6bb8000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[23] type=3 name=BootServicesCode start=0x6bb8000 len=0x9000 end=0x6bc1000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[24] type=4 name=BootServicesData start=0x6bc1000 len=0x5000 end=0x6bc6000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[25] type=3 name=BootServicesCode start=0x6bc6000 len=0x20000 end=0x6be6000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[26] type=4 name=BootServicesData start=0x6be6000 len=0x2000 end=0x6be8000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[27] type=3 name=BootServicesCode start=0x6be8000 len=0xa000 end=0x6bf2000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[28] type=4 name=BootServicesData start=0x6bf2000 len=0x1000 end=0x6bf3000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[29] type=3 name=BootServicesCode start=0x6bf3000 len=0x8000 end=0x6bfb000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[30] type=4 name=BootServicesData start=0x6bfb000 len=0x1000 end=0x6bfc000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[31] type=3 name=BootServicesCode start=0x6bfc000 len=0x10000 end=0x6c0c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[32] type=4 name=BootServicesData start=0x6c0c000 len=0x3000 end=0x6c0f000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[33] type=3 name=BootServicesCode start=0x6c0f000 len=0x3000 end=0x6c12000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[34] type=4 name=BootServicesData start=0x6c12000 len=0x7000 end=0x6c19000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[35] type=3 name=BootServicesCode start=0x6c19000 len=0x12000 end=0x6c2b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[36] type=4 name=BootServicesData start=0x6c2b000 len=0x9000 end=0x6c34000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[37] type=3 name=BootServicesCode start=0x6c34000 len=0xe000 end=0x6c42000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[38] type=4 name=BootServicesData start=0x6c42000 len=0xf000 end=0x6c51000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[39] type=3 name=BootServicesCode start=0x6c51000 len=0xb000 end=0x6c5c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[40] type=4 name=BootServicesData start=0x6c5c000 len=0xb000 end=0x6c67000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[41] type=3 name=BootServicesCode start=0x6c67000 len=0x16000 end=0x6c7d000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[42] type=4 name=BootServicesData start=0x6c7d000 len=0x9000 end=0x6c86000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[43] type=3 name=BootServicesCode start=0x6c86000 len=0x24000 end=0x6caa000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[44] type=4 name=BootServicesData start=0x6caa000 len=0x3000 end=0x6cad000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[45] type=3 name=BootServicesCode start=0x6cad000 len=0x14000 end=0x6cc1000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[46] type=4 name=BootServicesData start=0x6cc1000 len=0x7000 end=0x6cc8000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[47] type=3 name=BootServicesCode start=0x6cc8000 len=0x19000 end=0x6ce1000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[48] type=4 name=BootServicesData start=0x6ce1000 len=0x3000 end=0x6ce4000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[49] type=3 name=BootServicesCode start=0x6ce4000 len=0x6000 end=0x6cea000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[50] type=4 name=BootServicesData start=0x6cea000 len=0x2000 end=0x6cec000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[51] type=3 name=BootServicesCode start=0x6cec000 len=0x13000 end=0x6cff000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[52] type=4 name=BootServicesData start=0x6cff000 len=0x5000 end=0x6d04000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[53] type=3 name=BootServicesCode start=0x6d04000 len=0x16000 end=0x6d1a000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[54] type=4 name=BootServicesData start=0x6d1a000 len=0x2000 end=0x6d1c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[55] type=3 name=BootServicesCode start=0x6d1c000 len=0xd000 end=0x6d29000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[56] type=4 name=BootServicesData start=0x6d29000 len=0x3000 end=0x6d2c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[57] type=3 name=BootServicesCode start=0x6d2c000 len=0x6000 end=0x6d32000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[58] type=4 name=BootServicesData start=0x6d32000 len=0x2000 end=0x6d34000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[59] type=3 name=BootServicesCode start=0x6d34000 len=0x1000 end=0x6d35000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[60] type=4 name=BootServicesData start=0x6d35000 len=0x1000 end=0x6d36000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[61] type=3 name=BootServicesCode start=0x6d36000 len=0x5000 end=0x6d3b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[62] type=4 name=BootServicesData start=0x6d3b000 len=0x5000 end=0x6d40000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[63] type=3 name=BootServicesCode start=0x6d40000 len=0xc000 end=0x6d4c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[64] type=4 name=BootServicesData start=0x6d4c000 len=0x2000 end=0x6d4e000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[65] type=3 name=BootServicesCode start=0x6d4e000 len=0x1d000 end=0x6d6b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[66] type=4 name=BootServicesData start=0x6d6b000 len=0x1000 end=0x6d6c000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[67] type=3 name=BootServicesCode start=0x6d6c000 len=0xa000 end=0x6d76000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[68] type=4 name=BootServicesData start=0x6d76000 len=0x1000 end=0x6d77000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[69] type=3 name=BootServicesCode start=0x6d77000 len=0x1000 end=0x6d78000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[70] type=4 name=BootServicesData start=0x6d78000 len=0x2000 end=0x6d7a000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[71] type=3 name=BootServicesCode start=0x6d7a000 len=0x15000 end=0x6d8f000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[72] type=4 name=BootServicesData start=0x6d8f000 len=0x3000 end=0x6d92000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[73] type=3 name=BootServicesCode start=0x6d92000 len=0x2000 end=0x6d94000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[74] type=4 name=BootServicesData start=0x6d94000 len=0x2000 end=0x6d96000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[75] type=3 name=BootServicesCode start=0x6d96000 len=0x7000 end=0x6d9d000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[76] type=4 name=BootServicesData start=0x6d9d000 len=0x8000 end=0x6da5000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[77] type=3 name=BootServicesCode start=0x6da5000 len=0x4000 end=0x6da9000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[78] type=4 name=BootServicesData start=0x6da9000 len=0x6000 end=0x6daf000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[79] type=3 name=BootServicesCode start=0x6daf000 len=0x1000 end=0x6db0000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[80] type=4 name=BootServicesData start=0x6db0000 len=0x1000 end=0x6db1000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[81] type=3 name=BootServicesCode start=0x6db1000 len=0x3e000 end=0x6def000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[82] type=4 name=BootServicesData start=0x6def000 len=0x3000 end=0x6df2000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[83] type=3 name=BootServicesCode start=0x6df2000 len=0x4000 end=0x6df6000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[84] type=4 name=BootServicesData start=0x6df6000 len=0x7000 end=0x6dfd000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[85] type=3 name=BootServicesCode start=0x6dfd000 len=0x3000 end=0x6e00000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[86] type=4 name=BootServicesData start=0x6e00000 len=0x201000 end=0x7001000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[87] type=3 name=BootServicesCode start=0x7001000 len=0x8000 end=0x7009000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[88] type=4 name=BootServicesData start=0x7009000 len=0x5000 end=0x700e000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[89] type=6 name=RuntimeServicesData start=0x700e000 len=0xc1000 end=0x70cf000 uefi_attribs=0x800000000000000f
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[90] type=3 name=BootServicesCode start=0x70cf000 len=0x15000 end=0x70e4000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[91] type=4 name=BootServicesData start=0x70e4000 len=0x2000 end=0x70e6000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[92] type=3 name=BootServicesCode start=0x70e6000 len=0x4000 end=0x70ea000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[93] type=4 name=BootServicesData start=0x70ea000 len=0x2000 end=0x70ec000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[94] type=3 name=BootServicesCode start=0x70ec000 len=0x8000 end=0x70f4000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[95] type=4 name=BootServicesData start=0x70f4000 len=0x1000 end=0x70f5000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[96] type=3 name=BootServicesCode start=0x70f5000 len=0x1000 end=0x70f6000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[97] type=4 name=BootServicesData start=0x70f6000 len=0x1000 end=0x70f7000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[98] type=3 name=BootServicesCode start=0x70f7000 len=0x1000 end=0x70f8000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[99] type=4 name=BootServicesData start=0x70f8000 len=0x1000 end=0x70f9000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[100] type=3 name=BootServicesCode start=0x70f9000 len=0x3000 end=0x70fc000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[101] type=4 name=BootServicesData start=0x70fc000 len=0x2000 end=0x70fe000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[102] type=3 name=BootServicesCode start=0x70fe000 len=0x17000 end=0x7115000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[103] type=4 name=BootServicesData start=0x7115000 len=0x2000 end=0x7117000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[104] type=3 name=BootServicesCode start=0x7117000 len=0x2000 end=0x7119000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[105] type=4 name=BootServicesData start=0x7119000 len=0x412000 end=0x752b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[106] type=3 name=BootServicesCode start=0x752b000 len=0x4000 end=0x752f000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[107] type=4 name=BootServicesData start=0x752f000 len=0x2000 end=0x7531000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[108] type=3 name=BootServicesCode start=0x7531000 len=0x6000 end=0x7537000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[109] type=4 name=BootServicesData start=0x7537000 len=0x6000 end=0x753d000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[110] type=3 name=BootServicesCode start=0x753d000 len=0xa000 end=0x7547000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[111] type=4 name=BootServicesData start=0x7547000 len=0x1000 end=0x7548000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[112] type=3 name=BootServicesCode start=0x7548000 len=0x5000 end=0x754d000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[113] type=4 name=BootServicesData start=0x754d000 len=0x3a0000 end=0x78ed000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[114] type=6 name=RuntimeServicesData start=0x78ed000 len=0x100000 end=0x79ed000 uefi_attribs=0x800000000000000f
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[115] type=5 name=RuntimeServicesCode start=0x79ed000 len=0x100000 end=0x7aed000 uefi_attribs=0x800000000000000f
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[116] type=0 name=Reserved start=0x7aed000 len=0x80000 end=0x7b6d000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[117] type=9 name=ACPIReclaimMemory start=0x7b6d000 len=0x12000 end=0x7b7f000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[118] type=10 name=ACPIMemoryNVS start=0x7b7f000 len=0x80000 end=0x7bff000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[119] type=4 name=BootServicesData start=0x7bff000 len=0x201000 end=0x7e00000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[120] type=7 name=ConventionalMemory start=0x7e00000 len=0x77000 end=0x7e77000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[121] type=4 name=BootServicesData start=0x7e77000 len=0x20000 end=0x7e97000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[122] type=3 name=BootServicesCode start=0x7e97000 len=0x33000 end=0x7eca000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[123] type=4 name=BootServicesData start=0x7eca000 len=0x11000 end=0x7edb000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[124] type=3 name=BootServicesCode start=0x7edb000 len=0x19000 end=0x7ef4000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[125] type=6 name=RuntimeServicesData start=0x7ef4000 len=0x84000 end=0x7f78000 uefi_attribs=0x800000000000000f
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[126] type=10 name=ACPIMemoryNVS start=0x7f78000 len=0x88000 end=0x8000000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[127] type=0 name=Reserved start=0xe0000000 len=0x10000000 end=0xf0000000 uefi_attribs=0x1
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[128] type=11 name=MemoryMappedIO start=0xffc00000 len=0x400000 end=0x100000000 uefi_attribs=0x8000000000000001
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[129] type=0 name=Reserved start=0xfd00000000 len=0x300000000 end=0x10000000000 uefi_attribs=0x0
+[ARGUS-KERNEL] stage=bootinfo event=summary regions=130 usable_bytes=0x79c8000
+[ARGUS-KERNEL] stage=bootinfo field=acpi present=1 rsdp_phys=0x7b7e014 rsdp_checksum=0x00 revision=2
+[ARGUS-KERNEL] stage=bootinfo event=acpi_readback signature="RSD PTR" match=1
+[ARGUS-KERNEL] stage=bootinfo field=framebuffer present=1 phys=0x80000000 width=1920 height=1080 stride=1920 pixel_format=1 name=BGRx8 size_bytes=0x7e9000
+[ARGUS-KERNEL] stage=bootinfo field=initrd phys=0x616d000 len=0x1000
+[ARGUS-KERNEL] stage=bootinfo event=initrd_readback magic_match=1 expected=ARGUSIRD
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[0] kind=4 name=memmap_buffer start=0x6182018 len=0x10000 end=0x6192018
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[1] kind=1 name=loader_image start=0x589a000 len=0x892000 end=0x612c000
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[2] kind=2 name=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[3] kind=3 name=jump_stack start=0x5902000 len=0x2000 end=0x5904000
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[4] kind=5 name=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved_count value=5 capacity=16
+[ARGUS-KERNEL] stage=bootinfo field=boot_slot value=0 boot_reason=1 boot_reason_name=cold_boot
+[ARGUS-KERNEL] stage=bootinfo field=debug_serial base_port=0x3f8 baud=115200 present=1
+[ARGUS-KERNEL] stage=bootinfo field=system_table value=0x79ec018
+[ARGUS-KERNEL] stage=bootinfo field=confirm expected=1 fmt=1 slot=0 milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x6f0bb8e31ddc07d7 image_sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7
+[ARGUS-KERNEL] stage=bootinfo event=placement _start=0x1000000 first_segment_paddr=0x1000000 kernel_phys_start=0x1000000 match=1
+[ARGUS-KERNEL] stage=screen result=READY width=1920 height=1080 stride=1920
+[ARGUS-KERNEL] stage=confirm event=reserved index=0 kind=kernel_segment start=0x1000000 len=0x48cf end=0x10048cf
+[ARGUS-KERNEL] stage=confirm event=reserved index=1 kind=kernel_segment start=0x10048d0 len=0x21f8 end=0x1006ac8
+[ARGUS-KERNEL] stage=confirm event=reserved index=2 kind=kernel_segment start=0x1006ac8 len=0x108 end=0x1006bd0
+[ARGUS-KERNEL] stage=confirm event=reserved index=3 kind=kernel_segment start=0x1006bd0 len=0x4150 end=0x100ad20
+[ARGUS-KERNEL] stage=confirm event=reserved index=4 kind=kernel_image start=0x1000000 len=0xad20 end=0x100ad20
+[ARGUS-KERNEL] stage=confirm event=reserved index=5 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
+[ARGUS-KERNEL] stage=confirm event=reserved index=6 kind=memmap_buffer start=0x6182018 len=0x10000 end=0x6192018
+[ARGUS-KERNEL] stage=confirm event=reserved index=7 kind=loader_image start=0x589a000 len=0x892000 end=0x612c000
+[ARGUS-KERNEL] stage=confirm event=reserved index=8 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
+[ARGUS-KERNEL] stage=confirm event=reserved index=9 kind=jump_stack start=0x5902000 len=0x2000 end=0x5904000
+[ARGUS-KERNEL] stage=confirm event=reserved index=10 kind=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
+[ARGUS-KERNEL] stage=confirm event=reserved count=11
+[ARGUS-KERNEL] stage=confirm event=image_digest_ok sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7 bytes=27863 segments=4 source=own_memory
+[ARGUS-KERNEL] stage=ready milestone=M1 slot=A security_version=2 ab_seq=1 nonce=0x6f0bb8e31ddc07d7
+[ARGUS-KERNEL] stage=confirm event=written slot=A security_version=2 ab_seq=1 nonce=0x6f0bb8e31ddc07d7 milestone=1 bytes=96 status=0x0
+[ARGUS-KERNEL] stage=halt event=ready state=loop_hlt
+[ARGUS-KERNEL] stage=halt event=boot_proven kernel_banner=1 bootinfo_dumped=1 bootinfo_checksum=ok abi_version=2
+qemu-system-x86_64: terminating on signal 15 from pid 107558 (timeout)
+
+[1m[run][0m timing:
+      build_seconds=17.30
+      qemu_to_loader_banner_ms=1498
+      qemu_to_exit_boot_services_ms=13456
+      qemu_to_handoff_ms=13459
+      qemu_to_kernel_banner_ms=13463
+      qemu_to_kernel_halt_ms=13704
+      drive_interface=virtio
+      firmware=/usr/share/OVMF/OVMF_CODE_4M.fd
+      run_utc=2026-12-06T14:08:54Z
+
+[1;32m[run] PASS:[0m loader handed control to the kernel; the kernel printed its banner,
+      verified the BootInfo checksum and reached its halt marker.
+      Serial log: /home/team/shared/argus/artifacts/boot.log
+
+[1m=== crypto known-answer tests ===[0m
+
+[1m-- argus-security known-answer tests[0m
+[1;32mPASS[0m cargo test -p argus-security (2 suite(s))
+        test abmeta::tests::attempts_above_three_is_corrupt ... ok
+        test abmeta::tests::a_moved_slot_entry_is_a_layout_error ... ok
+        test abmeta::tests::attempts_never_exceed_three ... ok
+        test abmeta::tests::both_copies_damaged_is_corrupt_not_absent ... ok
+        test abmeta::tests::candidate_equal_to_default_is_corrupt ... ok
+        test abmeta::tests::crc_covers_the_seq ... ok
+        test abmeta::tests::equal_seq_with_different_records_is_impossible ... ok
+        test abmeta::tests::file_is_two_identical_copies ... ok
+        test abmeta::tests::format_version_2_is_a_version_refusal ... ok
+        test abmeta::tests::identical_copies_are_the_bootstrap_state ... ok
+        test abmeta::tests::illegal_transitions_are_refused ... ok
+        test abmeta::tests::newest_sequence_wins_either_side ... ok
+        test abmeta::tests::one_torn_copy_reads_from_the_other ... ok
+        test abmeta::tests::round_trip ... ok
+        test abmeta::tests::state_machine_matches_the_table ... ok
+        test abmeta::tests::unknown_flag_bit_is_refused ... ok
+        test abmeta::tests::zeroes_are_absent_not_corrupt ... ok
+        test bigint::tests::even_modulus_rejected ... ok
+        test bigint::tests::exponent_zero_is_one ... ok
+        test bigint::tests::modexp_matches_python ... ok
+        test bigint::tests::montgomery_mul_is_modular ... ok
+        test bigint::tests::round_trip_bytes ... ok
+        test confirm::tests::every_corruption_is_refused_not_guessed ... ok
+        test confirm::tests::match_1_other_slot ... ok
+        test confirm::tests::match_2_stale_epoch ... ok
+        test confirm::tests::match_3_stale_seq_is_the_replay_defence ... ok
+        test confirm::tests::match_4_stale_nonce ... ok
+        test confirm::tests::match_5_version_mismatch ... ok
+        test confirm::tests::match_6_generation_mismatch ... ok
+        test confirm::tests::match_7_digest_mismatch ... ok
+        test confirm::tests::match_8_milestone_mismatch_and_the_match_itself ... ok
+        test confirm::tests::nonce_differs_per_seq_and_per_tsc ... ok
+        test confirm::tests::nonce_is_never_zero_and_bit_63_is_the_counter ... ok
+        test confirm::tests::round_trip_is_96_bytes ... ok
+        test crc32::tests::known_answers ... ok
+        test crc32::tests::single_bit_change_detected ... ok
+        test floor::tests::absent_is_not_corrupt ... ok
+        test floor::tests::both_copies_bad_is_corrupt ... ok
+        test floor::tests::confirm_and_floor_do_not_confuse_each_other ... ok
+        test floor::tests::confirm_round_trip ... ok
+
+[1m-- openssl reads the signature our signer produced[0m
+PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our signature
+
+[1m-- a signature made by openssl dgst -sha256 -sign verifies here[0m
+[1;32mPASS[0m openssl-signed manifest accepted: VERIFIED slot=A security_version=2 manifest_version=1 kernel_len=1332872 config_len=120
+[1;32mPASS[0m one flipped signature byte refused: sign-manifest: REFUSED code=E_SIG_INVALID detail="encoding_mismatch"
+
+[1m-- loader constant matches keys/test[0m
+[1;32mPASS[0m key_id in bootloader/src/test_key.rs == keys/test/manifest-key.pem (a6f3c213903d4febbf9ef2d132a05659)
+
+[1;32mcrypto-kat: PASSED[0m
+
+[1m=== manifest security chain (negative) ===[0m
+[1m[manifest-tests] 2026-12-06T14:08:56Z[0m
+
+[1m-- absent[0m
+[1;32mPASS[0m absent: exit status 1 (non-zero, as required)
+[1;32mPASS[0m absent: found "code=E_MANIFEST_ABSENT"
+[1;32mPASS[0m absent (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (absent):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_MANIFEST_ABSENT detail="cannot read \ARGUS\SLOT\A\ARGUS.MF" reason=not_found
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MANIFEST_ABSENT
+
+[1m-- badmagic[0m
+[1;32mPASS[0m badmagic: exit status 1 (non-zero, as required)
+[1;32mPASS[0m badmagic: found "code=E_MANIFEST_MAGIC"
+[1;32mPASS[0m badmagic (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (badmagic):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_MANIFEST_MAGIC detail="magic is not ARGUSMF\0" bytes=473
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MANIFEST_MAGIC
+
+[1m-- payloaddigest[0m
+[1;32mPASS[0m payloaddigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m payloaddigest: found "code=E_MANIFEST_DIGEST"
+[1;32mPASS[0m payloaddigest (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (payloaddigest):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_MANIFEST_DIGEST detail="payload_digest does not cover these fields" bytes=473
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MANIFEST_DIGEST
+
+[1m-- wrongkey[0m
+[1;32mPASS[0m wrongkey: exit status 1 (non-zero, as required)
+[1;32mPASS[0m wrongkey: found "code=E_SIG_INVALID"
+[1;32mPASS[0m wrongkey (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (wrongkey):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_SIG_INVALID detail="encoding_mismatch" alg=rsa2048-pkcs1v15-sha256 key_id=a6f3c213903d4febbf9ef2d132a05659
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_SIG_INVALID
+
+[1m-- unknownkey[0m
+[1;32mPASS[0m unknownkey: exit status 1 (non-zero, as required)
+[1;32mPASS[0m unknownkey: found "code=E_KEY_UNKNOWN"
+[1;32mPASS[0m unknownkey (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (unknownkey):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_KEY_UNKNOWN detail="key_id does not match the embedded key" key_id=58ccebdba5486365970d9dc422c1fc01 expected=a6f3c213903d4febbf9ef2d132a05659
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KEY_UNKNOWN
+
+[1m-- slotmismatch[0m
+[1;32mPASS[0m slotmismatch: exit status 1 (non-zero, as required)
+[1;32mPASS[0m slotmismatch: found "code=E_SLOT_MISMATCH"
+[1;32mPASS[0m slotmismatch (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (slotmismatch):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_SLOT_MISMATCH detail="manifest is for slot B but this boot is slot A"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_SLOT_MISMATCH
+
+[1m-- rollback[0m
+[1;32mPASS[0m rollback: exit status 1 (non-zero, as required)
+[1;32mPASS[0m rollback: found "code=E_MANIFEST_ROLLBACK"
+[1;32mPASS[0m rollback (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (rollback):
+        [ARGUS-LOADER] stage=floor event=enforced floor=5 pending=0 effective=5 manifest_security_version=1
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_MANIFEST_ROLLBACK detail="security_version 1 is below the floor 5" floor=5 pending=0
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MANIFEST_ROLLBACK
+
+[1m-- kerneldigest[0m
+[1;32mPASS[0m kerneldigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m kerneldigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m kerneldigest (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (kerneldigest):
+        [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=bf4a25b7b97c55c37bb64edf12066f81097ab0a4aaa0e805b2ec26140e50c3f0 signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+[1m-- loaderold[0m
+[1;32mPASS[0m loaderold: exit status 1 (non-zero, as required)
+[1;32mPASS[0m loaderold: found "code=E_LOADER_TOO_OLD"
+[1;32mPASS[0m loaderold (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (loaderold):
+        [ARGUS-LOADER] stage=manifest result=REFUSED code=E_LOADER_TOO_OLD detail="manifest needs loader >= 99 but this loader is 3"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_LOADER_TOO_OLD
+
+[1m-- configdigest[0m
+[1;32mPASS[0m configdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m configdigest: found "code=E_CONFIG_DIGEST"
+[1;32mPASS[0m configdigest (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (configdigest):
+        [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+        [ARGUS-LOADER] stage=config result=REFUSED code=E_CONFIG_DIGEST detail="loaded config does not match the signed digest" computed=19fb1e38254d1b55fd0250a460d2f37b1122762f1f172cbc73cfeef7578a9720 signed=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_CONFIG_DIGEST
+
+[1m-- floorcorrupt[0m
+[1;32mPASS[0m floorcorrupt: exit status 1 (non-zero, as required)
+[1;32mPASS[0m floorcorrupt: found "code=E_FLOOR_CORRUPT"
+[1;32mPASS[0m floorcorrupt (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (floorcorrupt):
+        [ARGUS-LOADER] stage=floor result=REFUSED code=E_FLOOR_CORRUPT detail="neither copy passes its CRC; the floor value is unknown" path=\ARGUS\FLOOR bytes=4096
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_FLOOR_CORRUPT
+
+[1m-- the kernel writes the confirmation, the next boot matches it[0m
+[1;32mPASS[0m boot 1: exit status 0
+[1;32mPASS[0m boot 2: exit status 0
+[1;32mPASS[0m boot 1: NVRAM holds no record yet: found "[ARGUS-AB] stage=confirm event=absent"
+[1;32mPASS[0m boot 1: the kernel reached M1: found "[ARGUS-KERNEL] stage=ready milestone=M1"
+[1;32mPASS[0m boot 1: the kernel wrote the record: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m boot 2: the loader matched the kernel's record: found "[ARGUS-AB] stage=confirm event=match"
+[1;32mPASS[0m boot 2: the record survived the power-off: "[ARGUS-AB] stage=confirm event=absent" correctly absent
+[1;32mPASS[0m boot 2: the kernel wrote the next record: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m boot 2: the match fed the A/B state machine: found "prev_confirmed=1"
+      evidence (confirmation channel):
+        [ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x0ad983bfbcb280c6 attributes=0x7
+        [ARGUS-AB] stage=confirm event=match slot=A ab_seq=1 nonce=0x0ad983bfbcb280c6 security_version=2 slot_generation=1 milestone=1
+        [ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0x7848aeedd8a0d9d8 prev_confirmed=1
+        [ARGUS-KERNEL] stage=confirm event=reserved index=0 kind=kernel_segment start=0x1000000 len=0x48cf end=0x10048cf
+        [ARGUS-KERNEL] stage=confirm event=reserved index=1 kind=kernel_segment start=0x10048d0 len=0x21f8 end=0x1006ac8
+        [ARGUS-KERNEL] stage=confirm event=reserved index=2 kind=kernel_segment start=0x1006ac8 len=0x108 end=0x1006bd0
+        [ARGUS-KERNEL] stage=confirm event=reserved index=3 kind=kernel_segment start=0x1006bd0 len=0x4150 end=0x100ad20
+        [ARGUS-KERNEL] stage=confirm event=reserved index=4 kind=kernel_image start=0x1000000 len=0xad20 end=0x100ad20
+
+[1m-- a kernel that dies before M1 leaves the floor unchanged[0m
+[1;32mPASS[0m boot 1: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 2: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 1: the loader handed over: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m boot 1: the kernel died on its first instruction: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m boot 1: nothing was written: "[ARGUS-KERNEL] stage=confirm event=written" correctly absent
+[1;32mPASS[0m boot 1: the floor is still 1: found "[ARGUS-LOADER] stage=floor event=stable floor=1"
+[1;32mPASS[0m boot 2: nothing was written: "[ARGUS-KERNEL] stage=confirm event=written" correctly absent
+[1;32mPASS[0m boot 2: the floor is still 1: found "[ARGUS-LOADER] stage=floor event=stable floor=1"
+[1;32mPASS[0m boot 2: there is no record to match: "[ARGUS-AB] stage=confirm event=match" correctly absent
+[1;32mPASS[0m boot 2: the floor did not rise: "stage=floor event=raised" correctly absent
+[1;32mPASS[0m boot 2: no rollback was claimed: "stage=rollback" correctly absent
+[1;32mPASS[0m boot 2: the slot was not refused: "result=REFUSED" correctly absent
+[1;32mPASS[0m both boots enforced the same floor: 1
+      evidence (dead kernel):
+        [ARGUS-AB] stage=confirm event=absent
+        [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
+        [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+        [ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
+        [ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5914000 abi=sysv-x86_64 arg0=rdi checksum=0x40cd6651
+
+[1;32mmanifest-tests: PASSED[0m
+
+[1m=== corrupted ELF kernels ===[0m
+[1m[negative] corrupted-ELF tests[0m
+
+-- bad-magic-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m bad-magic-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m bad-magic-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m bad-magic-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m bad-magic-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m bad-magic-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (bad-magic-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=7cff07c17880b733b74ad6a8968d8ef09d223064eb66d8f1e6144b2b018770fd signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+-- bad-magic-parser (expecting E_MAGIC) --
+[1;32mPASS[0m bad-magic-parser: exit status 1 (non-zero, as required)
+[1;32mPASS[0m bad-magic-parser: found "code=E_MAGIC"
+[1;32mPASS[0m bad-magic-parser detail: found "e_ident"
+[1;32mPASS[0m bad-magic-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m bad-magic-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (bad-magic-parser):
+        [ARGUS-LOADER] stage=elf-validate result=REJECT code=E_MAGIC detail="e_ident[0..4] is not \x7fELF"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MAGIC
+
+-- truncated-phdr-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m truncated-phdr-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m truncated-phdr-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m truncated-phdr-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m truncated-phdr-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m truncated-phdr-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (truncated-phdr-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=5616f624d6b20e05291db32a0666dfc2f7e4a406bf378b8fae32ec24b1052998 signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
