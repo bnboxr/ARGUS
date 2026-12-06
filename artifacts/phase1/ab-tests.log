@@ -70,3 +70,15 @@ PASS T07 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly a
       evidence (T07):
         [ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT path=\ARGUS\AB.META
         [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+-- t08 --
+PASS T08: exit status 1 (non-zero, as required)
+PASS T08 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+PASS T08 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T08):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+
+AB.META format and read rules (T01-T08): PASSED
+AB_RC=0
