@@ -143,9 +143,18 @@ put_file "$(img "$d")" "$WORK/future.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run loaderold E_LOADER_TOO_OLD
 
 # --- 10. config tampered ----------------------------------------------------
+# Same length, one value changed: the loader checks config_len first, so an
+# appended line would stop at E_CONFIG_LEN and never reach the digest. This case
+# is about the digest, so the tamper must keep the length identical.
 d="$(fresh configdigest)"
-cp "$CONFIG" "$WORK/boot-tampered.cfg"
-printf 'slot=B\n' >> "$WORK/boot-tampered.cfg"
+python3 - "$CONFIG" "$WORK/boot-tampered.cfg" <<'PY'
+import sys
+src, out = sys.argv[1], sys.argv[2]
+b = open(src, 'rb').read()
+t = b.replace(b"console=serial", b"console=seriax")
+assert len(t) == len(b) and t != b, "the config tamper must change bytes, not the length"
+open(out, 'wb').write(t)
+PY
 put_file "$(img "$d")" "$WORK/boot-tampered.cfg" ::/ARGUS/BOOT.CFG
 case_run configdigest E_CONFIG_DIGEST
 
