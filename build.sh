@@ -11,9 +11,11 @@
 #   dist/ARGUS.MF           the signed boot manifest (also on the ESP)
 #   dist/BOOT.CFG           the boot config covered by config_digest
 #   dist/FLOOR              the seeded anti-replay floor
-#   dist/argus-disk.img     a 16 MiB MBR disk with a 15 MiB FAT16 ESP, bootable
-#                           as a UEFI disk (dd it to a USB stick and it is the
-#                           same thing the owner runs under QEMU)
+#   dist/argus-disk.img     a 68 MiB GPT disk (protective MBR, primary header at
+#                           LBA 1, entry array at LBA 2, backup at the end) with
+#                           one 64 MiB FAT32 EFI System Partition from LBA 2048,
+#                           bootable as a UEFI disk (dd it to a USB stick and it
+#                           is the same thing the owner runs under QEMU)
 #   dist/esp/               the same tree as plain files, for inspection
 #
 # Exit status: 0 means every artifact was produced **and read back out of the
@@ -39,8 +41,17 @@ KERNEL_TARGET="x86_64-unknown-none"
 DIST="${ARGUS_DIST:-$ROOT/dist}"
 ESP="$DIST/esp"
 IMG="$DIST/argus-disk.img"
-IMG_SIZE_MB=16
-ESP_SIZE_MB=15
+IMG_SIZE_MB=68
+# 64 MiB is the smallest ESP this project ships: FAT32 needs at least 65525
+# clusters, and at 512 bytes per cluster (what mkfs.vfat picks at this size)
+# 64 MiB yields ~129k. The image stays well under 128 MiB so the per-case copies
+# the power-cut suite makes stay cheap.
+ESP_SIZE_MB=64
+ESP_START_LBA=2048
+ESP_SECTORS=$((ESP_SIZE_MB * 2048))   # 512-byte sectors, 2048 per MiB
+DISK_SECTORS=$((IMG_SIZE_MB * 2048))
+# EFI System Partition, the type GUID every UEFI firmware looks for.
+ESP_TYPE_GUID="28732ac11ff8d211ba4b00a0c93ec93b"
 SECURITY_VERSION="${SECURITY_VERSION:-2}"
 SIGNING_KEY="${SIGNING_KEY:-$ROOT/keys/test/manifest-key.pem}"
 PUBKEY_DER="$ROOT/keys/test/manifest-pub.der"
@@ -68,9 +79,9 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 export MTOOLS_SKIP_CHECK=1
 
 # --- host tools -------------------------------------------------------------
-for tool in mkfs.vfat mmd mcopy mdir dd cmp sha256sum flock; do
+for tool in mkfs.vfat mmd mcopy mdir dd cmp sha256sum flock python3; do
     command -v "$tool" >/dev/null 2>&1 \
-        || die "$tool not found. Install dosfstools and mtools (apt-get install -y dosfstools mtools)"
+        || die "$tool not found. Install dosfstools, mtools and python3 (apt-get install -y dosfstools mtools python3)"
 done
 
 # --- serialise builds -------------------------------------------------------
@@ -131,23 +142,166 @@ verify_fat_volume() {
     return 1
 }
 
-# verify_mbr <disk-image>
-verify_mbr() {
+# write_gpt <disk-image>
+#
+# Writes the GPT onto a zeroed image: protective MBR at LBA 0, primary header at
+# LBA 1, the 128-entry array at LBA 2, the backup array 32 sectors before the
+# last LBA and the backup header on the last LBA. One entry: the ESP.
+#
+# The header and array CRCs are real CRC-32s, computed here, because a GPT whose
+# CRC is wrong is a GPT firmware silently ignores — which is exactly the failure
+# this script must not ship. python3 is used for that; the GUIDs are fixed so two
+# builds of the same tree produce the same bytes.
+write_gpt() {
+    python3 - "$1" "$DISK_SECTORS" "$ESP_START_LBA" "$ESP_SECTORS" <<'PY'
+import struct, sys, zlib
+
+img, total, first, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+last = first + count - 1
+last_usable = total - 34          # 33 sectors of backup GPT plus the header
+
+# Fixed GUIDs: byte order in a GPT is the mixed-endian GUID order, so the first
+# three fields are written little-endian.
+ESP_TYPE = bytes.fromhex("28732ac11ff8d211ba4b00a0c93ec93b")
+DISK_GUID = bytes.fromhex("55524741000000000000000000000001")   # 'ARGUS' + 1
+PART_GUID = bytes.fromhex("55524741000000000000000000000002")
+
+def entry(type_guid, unique, first_lba, last_lba, name):
+    e = bytearray(128)
+    e[0:16] = type_guid
+    e[16:32] = unique
+    struct.pack_into("<QQQ", e, 32, first_lba, last_lba, 0)
+    enc = name.encode("utf-16-le")
+    e[56:56 + len(enc)] = enc
+    return bytes(e)
+
+array = entry(ESP_TYPE, PART_GUID, first, last, "ARGUS ESP")
+array += bytes(128 * 127)          # remaining entries are zero = unused
+array_crc = zlib.crc32(array) & 0xFFFFFFFF
+
+def header(my_lba, alt_lba, array_lba):
+    h = bytearray(92)
+    h[0:8] = b"EFI PART"
+    struct.pack_into("<IIII", h, 8, 0x00010000, 92, 0, 0)
+    struct.pack_into("<QQQQ", h, 24, my_lba, alt_lba, 34, last_usable)
+    h[56:72] = DISK_GUID
+    struct.pack_into("<QII", h, 72, array_lba, 128, 128)
+    struct.pack_into("<I", h, 88, array_crc)
+    struct.pack_into("<I", h, 16, zlib.crc32(bytes(h)) & 0xFFFFFFFF)
+    return bytes(h).ljust(512, b"\0")
+
+# Protective MBR: one 0xEE entry covering the whole disk, so a legacy tool sees
+# a partition table it understands instead of an unpartitioned disk.
+mbr = bytearray(512)
+mbr[446] = 0x00
+mbr[447:450] = bytes([0x00, 0x02, 0x00])      # CHS of LBA 1
+mbr[450] = 0xEE
+mbr[451:454] = bytes([0xFF, 0xFF, 0xFF])      # "use LBA" sentinel
+struct.pack_into("<II", mbr, 454, 1, min(total - 1, 0xFFFFFFFF))
+mbr[510:512] = b"\x55\xAA"
+
+with open(img, "r+b") as f:
+    f.write(mbr)
+    f.write(header(1, total - 1, 2))
+    f.write(array)
+    f.seek((last_usable + 1) * 512)
+    f.write(array)
+    f.seek((total - 1) * 512)
+    f.write(header(total - 1, 1, last_usable + 1))
+PY
+}
+
+# verify_gpt <disk-image> <scratch-dir>
+#
+# Checks the structure the firmware will look at, not just that bytes exist:
+# protective MBR entry at offset 446, `EFI PART` at LBA 1, the ESP entry at LBA 2
+# with the EFI System Partition type GUID and the LBA range this script wrote,
+# both CRCs, and the backup header at the last LBA.
+verify_gpt() {
     local img="$1" tmp="$2"
     local size
     size=$(stat -c%s "$img")
     [ "$size" -eq $((IMG_SIZE_MB * 1024 * 1024)) ] \
         || die "disk image is $size bytes, expected $((IMG_SIZE_MB * 1024 * 1024))"
 
-    dd if="$img" bs=1 count=512 of="$tmp/mbr.bin" status=none
-    # Partition 1: type 0x0E at 450, start LBA 2048 at 454, 30720 sectors at 458.
+    dd if="$img" bs=512 count=2 of="$tmp/gpt-head.bin" status=none
+    dd if="$img" bs=512 skip=2 count=32 of="$tmp/gpt-array.bin" status=none
+
+    local sig mbr_sig ptype start
+    mbr_sig=$(dd if="$tmp/gpt-head.bin" bs=1 skip=510 count=2 status=none | od -An -tx1 | tr -d ' \n')
+    [ "$mbr_sig" = "55aa" ] || die "protective MBR signature is $mbr_sig, expected 55aa"
+
+    ptype=$(dd if="$tmp/gpt-head.bin" bs=1 skip=450 count=1 status=none | od -An -tx1 | tr -d ' \n')
+    [ "$ptype" = "ee" ] \
+        || die "MBR partition entry at offset 446 is type 0x$ptype, expected 0xEE (protective MBR)"
+
+    start=$(dd if="$tmp/gpt-head.bin" bs=1 skip=454 count=4 status=none | od -An -tu4 | tr -d ' \n')
+    [ "$start" = "1" ] || die "protective MBR entry starts at LBA $start, expected 1"
+
+    sig=$(dd if="$tmp/gpt-head.bin" bs=1 skip=512 count=8 status=none)
+    [ "$sig" = "EFI PART" ] \
+        || die "LBA 1 does not start with 'EFI PART' (found '$sig') — not a GPT disk"
+
     local entry
-    entry=$(dd if="$tmp/mbr.bin" bs=1 skip=446 count=16 status=none | od -An -tx1 | tr -d ' \n')
-    [ "$entry" = "00feffff0efeffff0008000000780000" ] \
-        || die "MBR partition entry is $entry, expected the FAT16 LBA entry this script writes"
-    local sig
-    sig=$(dd if="$tmp/mbr.bin" bs=1 skip=510 count=2 status=none | od -An -tx1 | tr -d ' \n')
-    [ "$sig" = "55aa" ] || die "MBR boot signature is $sig, expected 55aa"
+    entry=$(dd if="$tmp/gpt-array.bin" bs=1 count=16 status=none | od -An -tx1 | tr -d ' \n')
+    [ "$entry" = "$ESP_TYPE_GUID" ] \
+        || die "GPT entry 1 type GUID is $entry, expected the EFI System Partition GUID $ESP_TYPE_GUID"
+
+    # First and last LBA of entry 1.
+    local range
+    range=$(dd if="$tmp/gpt-array.bin" bs=1 skip=32 count=16 status=none \
+        | od -An -tu8 | tr -s ' ' | sed 's/^ //;s/ $//')
+    [ "$range" = "$ESP_START_LBA $((ESP_START_LBA + ESP_SECTORS - 1))" ] \
+        || die "GPT entry 1 covers LBA [$range], expected [$ESP_START_LBA $((ESP_START_LBA + ESP_SECTORS - 1))]"
+
+    # CRCs and the backup header, which only a real GPT has.
+    python3 - "$img" "$tmp" "$DISK_SECTORS" <<'PY' || die "GPT header/entry-array CRC or the backup GPT at the end of the disk is invalid"
+import struct, sys, zlib
+
+img, tmp, total = sys.argv[1], sys.argv[2], int(sys.argv[3])
+
+def check(hdr, where):
+    if hdr[0:8] != b"EFI PART":
+        raise SystemExit(f"{where}: no EFI PART signature")
+    hsize = struct.unpack_from("<I", hdr, 12)[0]
+    if hsize != 92:
+        raise SystemExit(f"{where}: header size {hsize}, expected 92")
+    crc, zeroed = struct.unpack_from("<I", hdr, 16)[0], bytearray(hdr[:hsize])
+    zeroed[16:20] = b"\0\0\0\0"
+    if zlib.crc32(bytes(zeroed)) & 0xFFFFFFFF != crc:
+        raise SystemExit(f"{where}: header CRC mismatch")
+    return struct.unpack_from("<QII", hdr, 72)
+
+with open(img, "rb") as f:
+    f.seek(512)
+    primary = f.read(512)
+    array_lba, n_entries, e_size = check(primary, "primary header at LBA 1")
+    if array_lba != 2 or n_entries != 128 or e_size != 128:
+        raise SystemExit(f"primary header: array LBA {array_lba}, {n_entries} x {e_size} bytes")
+    my_lba, alt_lba = struct.unpack_from("<QQ", primary, 24)
+    if my_lba != 1 or alt_lba != total - 1:
+        raise SystemExit(f"primary header: my_lba {my_lba}, alternate {alt_lba}")
+    f.seek(array_lba * 512)
+    array = f.read(n_entries * e_size)
+    if zlib.crc32(array) & 0xFFFFFFFF != struct.unpack_from("<I", primary, 88)[0]:
+        raise SystemExit("partition entry array CRC mismatch")
+
+    f.seek((total - 1) * 512)
+    backup = f.read(512)
+    b_lba, b_n, b_size = check(backup, "backup header at the last LBA")
+    if struct.unpack_from("<Q", backup, 24)[0] != total - 1:
+        raise SystemExit("backup header: my_lba is not the last LBA")
+    if struct.unpack_from("<Q", backup, 32)[0] != 1:
+        raise SystemExit("backup header: alternate LBA is not 1")
+    if (b_n, b_size) != (n_entries, e_size):
+        raise SystemExit("backup header: entry geometry differs from the primary")
+    f.seek(b_lba * 512)
+    b_array = f.read(b_n * b_size)
+    if zlib.crc32(b_array) & 0xFFFFFFFF != struct.unpack_from("<I", backup, 88)[0]:
+        raise SystemExit("backup entry array CRC mismatch")
+    if b_array != array:
+        raise SystemExit("backup entry array differs from the primary one")
+PY
 }
 
 # check_image <disk-image> <scratch-dir> [expected-esp-dir]
@@ -160,9 +314,9 @@ check_image() {
     local img="$1" tmp="$2" expect="${3:-}"
     [ -f "$img" ] || die "$img does not exist"
 
-    verify_mbr "$img" "$tmp"
+    verify_gpt "$img" "$tmp"
 
-    dd if="$img" of="$tmp/partition.bin" bs=1M skip=1 count="$ESP_SIZE_MB" status=none \
+    dd if="$img" of="$tmp/partition.bin" bs=512 skip="$ESP_START_LBA" count="$ESP_SECTORS" status=none \
         || die "could not extract the ESP partition from $img"
     [ -s "$tmp/partition.bin" ] || die "extracted partition is empty"
 
@@ -370,17 +524,23 @@ done
 
 # --- FAT volume -------------------------------------------------------------
 #
-# The image is a real, bootable disk: an MBR partition table with one FAT16
-# EFI System Partition starting at LBA 2048 (1 MiB). This matters. A bare FAT
-# filesystem with no partition table ("superfloppy") is read by OVMF's BDS, but
-# PartitionDxe never creates a partition child handle for it, and the resulting
-# handle topology leaves the loader unable to find a volume — measured, see
-# README "Firmware notes". With a partition table the chain
-# VirtioBlk -> Partition -> Fat binds normally.
-say "creating FAT16 ESP volume (${ESP_SIZE_MB} MiB)"
+# The image is a real, bootable disk: a GPT with one FAT32 EFI System Partition
+# starting at LBA 2048 (1 MiB), which is the layout a real UEFI laptop expects.
+# The partition table matters. A bare FAT filesystem with no partition table
+# ("superfloppy") is read by OVMF's BDS, but PartitionDxe never creates a
+# partition child handle for it, and the resulting handle topology leaves the
+# loader unable to find a volume — measured, see README "Firmware notes". With a
+# partition table the chain VirtioBlk -> Partition -> Fat binds normally.
+#
+# FAT32 rather than FAT16 because that is what the ESP is specified as and what
+# firmware on real machines is exercised against; it also removes the 512-entry
+# root directory limit. 512 bytes per cluster is mkfs.vfat's choice at this size
+# and yields ~129k clusters, comfortably over FAT32's 65525 minimum.
+say "creating FAT32 ESP volume (${ESP_SIZE_MB} MiB)"
 ESP_FAT="$TMP/esp-volume.fat"
+rm -f "$ESP_FAT"
 dd if=/dev/zero of="$ESP_FAT" bs=1M count="$ESP_SIZE_MB" status=none
-mkfs.vfat -F 16 -n ARGUSESP "$ESP_FAT" >/dev/null
+mkfs.vfat -F 32 -n ARGUSESP "$ESP_FAT" >/dev/null
 mmd -i "$ESP_FAT" ::/EFI
 mmd -i "$ESP_FAT" ::/EFI/BOOT
 mmd -i "$ESP_FAT" ::/ARGUS
@@ -405,23 +565,15 @@ sync
 verify_fat_volume "$ESP_FAT" "$TMP" "$ESP" || die "the FAT volume does not contain the files that were written to it"
 
 # --- disk image -------------------------------------------------------------
-say "creating MBR disk image $IMG (${IMG_SIZE_MB} MiB)"
+say "creating GPT disk image $IMG (${IMG_SIZE_MB} MiB)"
 rm -f "$IMG"
 dd if=/dev/zero of="$IMG" bs=1M count="$IMG_SIZE_MB" status=none
 
-# One MBR partition entry: type 0x0E (FAT16 LBA), start LBA 2048, 30720 sectors
-# (15 MiB). CHS fields are set to the "use LBA" sentinel 0xFEFFFE, which is what
-# every modern partitioner writes.
-{
-    dd if=/dev/zero bs=1 count=446 status=none
-    printf '\x00\xfe\xff\xff\x0e\xfe\xff\xff'
-    printf '\x00\x08\x00\x00'   # start LBA 2048, little-endian
-    printf '\x00\x78\x00\x00'   # 30720 sectors, little-endian
-    dd if=/dev/zero bs=1 count=48 status=none
-    printf '\x55\xaa'
-} > "$TMP/mbr.bin"
-dd if="$TMP/mbr.bin" of="$IMG" conv=notrunc status=none
-dd if="$ESP_FAT" of="$IMG" bs=1M seek=1 conv=notrunc status=none
+# Protective MBR + primary GPT at LBA 1 + entry array at LBA 2 + backup GPT at
+# the end, then the ESP copied in at LBA 2048. Both halves are written before
+# anything is verified, and check_image re-reads the table from the file.
+write_gpt "$IMG"
+dd if="$ESP_FAT" of="$IMG" bs=512 seek="$ESP_START_LBA" conv=notrunc status=none
 sync
 
 # --- verify the image really contains what we think -------------------------
