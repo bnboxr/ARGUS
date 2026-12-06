@@ -1,0 +1,44 @@
+[1m[manifest-tests] 2026-12-06T14:03:08Z[0m
+
+[1m-- the kernel writes the confirmation, the next boot matches it[0m
+[1;32mPASS[0m boot 1: exit status 0
+[1;32mPASS[0m boot 2: exit status 0
+[1;32mPASS[0m boot 1: NVRAM holds no record yet: found "[ARGUS-AB] stage=confirm event=absent"
+[1;32mPASS[0m boot 1: the kernel reached M1: found "[ARGUS-KERNEL] stage=ready milestone=M1"
+[1;32mPASS[0m boot 1: the kernel wrote the record: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m boot 2: the loader matched the kernel's record: found "[ARGUS-AB] stage=confirm event=match"
+[1;32mPASS[0m boot 2: the record survived the power-off: "[ARGUS-AB] stage=confirm event=absent" correctly absent
+[1;32mPASS[0m boot 2: the kernel wrote the next record: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m boot 2: the match fed the A/B state machine: found "prev_confirmed=1"
+      evidence (confirmation channel):
+        [ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x75d22e6f7b7b3fac attributes=0x7
+        [ARGUS-AB] stage=confirm event=match slot=A ab_seq=1 nonce=0x75d22e6f7b7b3fac security_version=2 slot_generation=1 milestone=1
+        [ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0x75bffe4e1dab0822 prev_confirmed=1
+        [ARGUS-KERNEL] stage=confirm event=reserved index=0 kind=kernel_segment start=0x1000000 len=0x48cf end=0x10048cf
+        [ARGUS-KERNEL] stage=confirm event=reserved index=1 kind=kernel_segment start=0x10048d0 len=0x21f8 end=0x1006ac8
+        [ARGUS-KERNEL] stage=confirm event=reserved index=2 kind=kernel_segment start=0x1006ac8 len=0x108 end=0x1006bd0
+        [ARGUS-KERNEL] stage=confirm event=reserved index=3 kind=kernel_segment start=0x1006bd0 len=0x4150 end=0x100ad20
+        [ARGUS-KERNEL] stage=confirm event=reserved index=4 kind=kernel_image start=0x1000000 len=0xad20 end=0x100ad20
+
+[1m-- a kernel that dies before M1 leaves the floor unchanged[0m
+[1;32mPASS[0m boot 1: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 2: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 1: the loader handed over: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m boot 1: the kernel died on its first instruction: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m boot 1: nothing was written: "[ARGUS-KERNEL] stage=confirm event=written" correctly absent
+[1;32mPASS[0m boot 1: the floor is still 1: found "[ARGUS-LOADER] stage=floor event=stable floor=1"
+[1;32mPASS[0m boot 2: nothing was written: "[ARGUS-KERNEL] stage=confirm event=written" correctly absent
+[1;32mPASS[0m boot 2: the floor is still 1: found "[ARGUS-LOADER] stage=floor event=stable floor=1"
+[1;32mPASS[0m boot 2: there is no record to match: "[ARGUS-AB] stage=confirm event=match" correctly absent
+[1;32mPASS[0m boot 2: the floor did not rise: "stage=floor event=raised" correctly absent
+[1;32mPASS[0m boot 2: no rollback was claimed: "stage=rollback" correctly absent
+[1;32mPASS[0m boot 2: the slot was not refused: "result=REFUSED" correctly absent
+[1;32mPASS[0m both boots enforced the same floor: 1
+      evidence (dead kernel):
+        [ARGUS-AB] stage=confirm event=absent
+        [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
+        [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+        [ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
+        [ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x590b000 abi=sysv-x86_64 arg0=rdi checksum=0x1e7ec00e
+
+[1;32mmanifest-tests: PASSED[0m
