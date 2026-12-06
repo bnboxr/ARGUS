@@ -25,6 +25,9 @@ pub enum Skip {
     BitMaskFormat,
     BadStride,
     NotMeasuredMode,
+    /// The mode is too small to carry the scaled layout: the screen falls back
+    /// to the plain boot log, which is already on the framebuffer.
+    CanvasTooSmall,
     AtlasUnusable,
 }
 
@@ -35,6 +38,7 @@ impl Skip {
             Skip::BitMaskFormat => "bit_mask_format",
             Skip::BadStride => "stride_below_width",
             Skip::NotMeasuredMode => "mode_is_not_1920x1080",
+            Skip::CanvasTooSmall => "canvas_below_ember_minimum",
             Skip::AtlasUnusable => "atlas_unusable",
         }
     }

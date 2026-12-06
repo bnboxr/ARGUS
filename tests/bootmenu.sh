@@ -14,7 +14,8 @@
 # Boots the built image with `\ARGUS\BOOTMENU.CFG` added to the ESP, waits for
 # the loader to say it painted the menu, and asks QEMU for a `screendump` while
 # the loader is still holding the screen (the menu's own 2000 ms timeout). The
-# PNG lands in artifacts/screens/bootmenu-ember-1920x1080.png.
+# PNG lands in artifacts/screens/bootmenu-ember-<WxH>.png, at whatever mode the
+# loader reported it drew into.
 #
 # This is a separate script on purpose: it does not touch tests/screens.sh, and
 # the boot it photographs is the same proven boot — the same manifest chain, the
@@ -25,7 +26,8 @@
 # line and then checked against the PNG's IHDR, so a file whose name says
 # 1920x1080 can only exist if its bytes say 1920x1080.
 #
-# Exit status: 0 when the menu was painted, captured and is 1920x1080.
+# Exit status: 0 when the menu was painted, captured, and the capture is the
+# mode that was asked for (`FORCE_MODE`, or whatever the firmware chose).
 
 set -uo pipefail
 
@@ -40,6 +42,14 @@ case "$CASE" in
     log)           CFG_WORD="log" ;;
     *) printf '[bootmenu] ERROR: unknown case %s — use default, ember, teal or log\n' "$CASE" >&2; exit 1 ;;
 esac
+
+# The mode the firmware is asked for, through `\ARGUS\SCREEN.CFG` on the ESP.
+# Empty means "whatever the firmware prefers", which is the 1920x1080 reference
+# case. `FORCE_MODE=1366x768 ./tests/bootmenu.sh` photographs the same menu at
+# the X250's other panel size; if the firmware refuses the mode the loader says
+# so and this script fails rather than writing a file with the wrong size in its
+# name.
+MODE="${FORCE_MODE:-}"
 
 OUT="$ROOT/artifacts/screens"
 WORK="${ARGUS_SCREEN_WORK:-/opt/argus-test/bootmenu}"
@@ -73,14 +83,18 @@ if not data.startswith(b"P6"):
 parts = data.split(b"\n", 3)
 width, height = (int(x) for x in parts[1].split())
 pixels = parts[3]
-if len(pixels) != width * height * 3:
+# QEMU writes each row into a 4-byte aligned slot: at 1366 px wide a row is
+# 4098 bytes of colour in a 4100-byte slot. The stride is read off the file
+# instead of assumed, or every row after the first slides sideways.
+row_bytes = width * 3
+stride = len(pixels) // height
+if len(pixels) % height or stride < row_bytes:
     sys.exit("short PPM: %d bytes for %dx%d" % (len(pixels), width, height))
 
 rows = bytearray()
-stride = width * 3
 for y in range(height):
     rows.append(0)                      # PNG filter type 0 (none)
-    rows += pixels[y * stride:(y + 1) * stride]
+    rows += pixels[y * stride:y * stride + row_bytes]
 
 def chunk(kind, payload):
     return (struct.pack(">I", len(payload)) + kind + payload
@@ -127,10 +141,33 @@ else
     MTOOLS_SKIP_CHECK=1 mdel -i "$ESP" ::/ARGUS/BOOTMENU.CFG 2>/dev/null || true
 fi
 
+# The mode, when one was asked for: the same `\ARGUS\SCREEN.CFG` the screens
+# test uses, one line, `WxH`.
+if [ -n "$MODE" ]; then
+    printf '%s\n' "$MODE" > "$DIR/screen.cfg"
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$ESP" "$DIR/screen.cfg" ::/ARGUS/SCREEN.CFG \
+        || die "could not put \\ARGUS\\SCREEN.CFG on the ESP"
+    say "asking the firmware for $MODE through \\ARGUS\\SCREEN.CFG"
+fi
+
 SOCK="$DIR/monitor.sock"
 LOG="$DIR/serial.log"
 rm -f "$SOCK" "$LOG"
 cp "$OVMF_VARS" "$DIR/vars.fd"
+
+# Which display device carries the picture.
+#
+# QEMU's standard VGA cannot carry 1366x768: its VBE XRES register counts in
+# 8-pixel units, so the 1366 the firmware's GOP advertises is silently dropped,
+# the device stays 1360 wide while the loader is told 1366, and the capture comes
+# back sheared — every row one 6-pixel step further left than the one above it.
+# `bochs-display` takes any width, and its mode list carries 1366x768, so a
+# forced mode is photographed on that. The 1920x1080 reference stays on the
+# standard VGA it was measured on.
+DISPLAY_ARGS=()
+if [ -n "$MODE" ]; then
+    DISPLAY_ARGS=(-vga none -device bochs-display)
+fi
 
 if [ -n "$CFG_WORD" ]; then
     say "booting with \\ARGUS\\BOOTMENU.CFG = $CFG_WORD"
@@ -144,7 +181,7 @@ fi
     -drive "file=$DIR/dist/argus-disk.img,format=raw,if=virtio" \
     -serial "file:$LOG" \
     -monitor "unix:$SOCK,server=on,wait=off" \
-    -display none -no-reboot -no-shutdown \
+    -display none "${DISPLAY_ARGS[@]}" -no-reboot -no-shutdown \
     >"$DIR/qemu.out" 2>&1 &
 QPID=$!
 
@@ -191,6 +228,16 @@ REPORTED="$(grep -oE 'stage=bootmenu event=painted path=[^ ]+ canvas=[0-9]+x[0-9
     | tail -1 | sed -E 's/.*canvas=([0-9]+x[0-9]+)/\1/')"
 if [ -z "$REPORTED" ]; then
     fail "the loader painted the menu but never said at what size"
+fi
+
+# The mode that was asked for is the mode that has to be photographed: a capture
+# at the firmware's own preferred size under a 1366x768 name would be a lie.
+if [ -n "$MODE" ] && [ "$REPORTED" != "$MODE" ]; then
+    fail "asked for $MODE, the loader painted into $REPORTED — nothing captured"
+    printf '        the mode request was not honoured; see %s\n' "$LOG"
+    kill "$QPID" 2>/dev/null
+    wait "$QPID" 2>/dev/null
+    exit 1
 fi
 
 if [ "$CASE" = teal ]; then

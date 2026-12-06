@@ -95,14 +95,18 @@ if not data.startswith(b"P6"):
 parts = data.split(b"\n", 3)
 width, height = (int(x) for x in parts[1].split())
 pixels = parts[3]
-if len(pixels) != width * height * 3:
+# QEMU writes each row into a 4-byte aligned slot: at 1366 px wide a row is
+# 4098 bytes of colour in a 4100-byte slot. The stride is read off the file
+# instead of assumed, or every row after the first slides sideways.
+row_bytes = width * 3
+stride = len(pixels) // height
+if len(pixels) % height or stride < row_bytes:
     sys.exit("short PPM: %d bytes for %dx%d" % (len(pixels), width, height))
 
 rows = bytearray()
-stride = width * 3
 for y in range(height):
     rows.append(0)                      # PNG filter type 0 (none)
-    rows += pixels[y * stride:(y + 1) * stride]
+    rows += pixels[y * stride:y * stride + row_bytes]
 
 def chunk(kind, payload):
     return (struct.pack(">I", len(payload)) + kind + payload

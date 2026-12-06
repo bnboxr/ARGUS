@@ -16,6 +16,14 @@
 //!   not state: the two chamfered frames, the header band and its hatched
 //!   divider, the footer rule and the glow. Every constant says which.
 //!
+//! **The screen is not tied to 1920x1080.** Every length below is written in
+//! reference pixels — the canvas the theme was measured on — and [`Geo`] carries
+//! the real canvas and the factor `s = min(W / 1920, H / 1080)` that turns one
+//! into the other, exactly as `design/ember-scaling-amendment.md` states. The
+//! theme's percentages are recomputed from the real canvas; the 8x16 font is
+//! never scaled, only re-centred in its row; and a canvas too small to carry the
+//! layout draws no menu at all, leaving the plain boot log on screen.
+//!
 //! Three decisions worth knowing:
 //!
 //! 1. **The glow is analytic, not baked.** The halo around the outer frame is a
@@ -36,19 +44,22 @@ use crate::paint::{approx_sqrt, ceil_i, floor_i, lerp, Atlas, Skip, Surface};
 /// The file on the ESP whose *contents* select this screen: `ember`.
 pub const THEME_WORD: &str = "ember";
 
-/// The one canvas this screen is drawn for, as at 1920x1080 in the reference.
-const CANVAS_W: u32 = 1920;
-const CANVAS_H: u32 = 1080;
+/// The canvas the theme was measured on: `GRUB-PREVIEW.png`, 1920x1080.
+const REF_W: u32 = 1920;
+const REF_H: u32 = 1080;
 
-/// Pixels in that canvas.
-const CANVAS_PIXELS: usize = CANVAS_W as usize * CANVAS_H as usize;
+/// Pixels in that canvas, and so in the compose buffer below.
+const CANVAS_PIXELS: usize = REF_W as usize * REF_H as usize;
 
 /// Where the screen is composed before it reaches the framebuffer.
 ///
 /// The picture is ~2 M pixels and most of them are blended, so writing each one
 /// to the framebuffer costs a device access per pixel; composing in RAM and
 /// writing one run per row costs 1080. The bytes are the same either way — this
-/// buffer holds the encoded pixel the framebuffer would have received.
+/// buffer holds the encoded pixel the framebuffer would have received. It is
+/// sized for the reference canvas, which is the largest mode the menu is drawn
+/// for; a bigger framebuffer composes straight into it instead
+/// (`Surface::buffered` falls back), so nothing here limits the resolution.
 static mut CANVAS: [u32; CANVAS_PIXELS] = [0; CANVAS_PIXELS];
 
 // ---- colour tokens ---------------------------------------------------------
@@ -101,53 +112,25 @@ const MONO_HEAD: usize = 7;
 const MONO_LABEL: usize = 8;
 const MONO_ROW: usize = 9;
 
-// ---- geometry (reference pixels at 1920x1080) ------------------------------
-/// Outer frame: 160..1762 by 164..917, corners cut by 49 px.
-const OUTER: Frame = Frame {
-    x0: 160.5,
-    y0: 164.5,
-    x1: 1762.5,
-    y1: 918.5,
-    chamfer: 49.0,
-};
-/// Inner panel: 206..1724 by 201..882, corners cut by 30 px.
-const PANEL: Frame = Frame {
-    x0: 207.0,
-    y0: 202.0,
-    x1: 1724.0,
-    y1: 885.0,
-    chamfer: 30.0,
-};
-/// The header band: the panel's top edge down to the divider, ending in a cut
-/// at x 700..742 (reference: the band's right edge is a 45 degree cut).
-const BAND_TOP_Y: f64 = 202.0;
-const DIVIDER_Y: f64 = 274.0;
-const BAND_RIGHT: f64 = 700.0;
-const BAND_CUT: f64 = 42.0;
-/// The divider runs to 1690 and then bends down to meet the panel's right edge.
-const DIVIDER_END: f64 = 1690.0;
-const DIVIDER_BEND: f64 = 22.0;
-/// The footer's rule, and the same bend on its right end.
-const FOOTER_RULE_Y: f64 = 811.0;
-const FOOTER_RULE_X0: f64 = 248.0;
-const FOOTER_RULE_END: f64 = 1685.0;
-/// The menu, from theme.txt: left 24%, top 33%, width 52%, height 40% of 1920x1080,
-/// item height 42, item spacing 9.
-const MENU_X: i32 = 460; // 24% of 1920 = 460.8
-const MENU_Y: i32 = 356; // 33% of 1080 = 356.4
-const MENU_W: i32 = 998; // 52% of 1920 = 998.4
-const ITEM_H: i32 = 42;
-const ITEM_PITCH: i32 = 51; // item_height 42 + item_spacing 9
-const ITEM_PAD: i32 = 10;
-const ICON_W: i32 = 25; // theme.txt icon_width
-const ICON_H: i32 = 19; // the mark's own 67:52 aspect, 25 wide
-const ICON_SPACE: i32 = 15; // theme.txt item_icon_space
-const ROW_RADIUS: f64 = 4.0;
-/// The header's `A`: 67x52 at (256,219).
-const HEAD_MARK_X: f64 = 256.0;
-const HEAD_MARK_Y: f64 = 219.0;
-const HEAD_MARK_W: f64 = 67.0;
-const HEAD_MARK_H: f64 = 52.0;
+// ---- absolute minimums (amendment §4) --------------------------------------
+/// No line or outline may end up thinner than this: below 1 px it cannot be
+/// drawn at all.
+const MIN_LINE: f64 = 1.0;
+/// A row is 16 px of glyph plus 2 x 4 px of padding, and never less.
+const MIN_ITEM_H: i32 = 24;
+/// Below this an icon stops reading as an icon.
+const MIN_ICON: i32 = 12;
+/// The text never touches the row's edge.
+const MIN_TEXT_PAD: i32 = 6;
+
+/// The height the design is drawn at below which no menu is drawn (§5).
+const MIN_DRAWN_H: f64 = 600.0;
+
+/// The 8x16 cell of the theme's font, and the descent inside it: the ink of a
+/// capital sits on a baseline 3 px above the cell's bottom. The font is never
+/// scaled (amendment §3) — this is the cell that gets placed, whole.
+const FONT_H: i32 = 16;
+const FONT_DESCENT: i32 = 3;
 
 /// A rectangle whose four corners are cut at 45 degrees.
 #[derive(Clone, Copy)]
@@ -160,6 +143,17 @@ struct Frame {
 }
 
 impl Frame {
+    /// The same rectangle on a canvas scaled by `s`.
+    fn scaled(self, s: f64) -> Frame {
+        Frame {
+            x0: self.x0 * s,
+            y0: self.y0 * s,
+            x1: self.x1 * s,
+            y1: self.y1 * s,
+            chamfer: self.chamfer * s,
+        }
+    }
+
     /// Signed distance from a point to the chamfered rectangle: negative inside.
     ///
     /// A chamfered rectangle is convex, so the exact distance to its boundary is
@@ -202,7 +196,18 @@ impl Frame {
     }
 
     /// Draw the outline: a core line plus the hot glow around it.
-    fn draw(&self, surface: &Surface, line: u32, hot: u32, weight: impl Fn(f64, f64) -> f64) {
+    ///
+    /// `half` is half the line's width in pixels — the theme's 2 px contour
+    /// scaled, so the same code draws a 2 px line at 1920x1080 and a 1 px one at
+    /// 1366x768.
+    fn draw(
+        &self,
+        surface: &Surface,
+        line: u32,
+        hot: u32,
+        half: f64,
+        weight: impl Fn(f64, f64) -> f64,
+    ) {
         let x0 = floor_i(self.x0 - 1.0);
         let x1 = ceil_i(self.x1 + 1.0);
         let y0 = floor_i(self.y0 - 1.0);
@@ -212,7 +217,7 @@ impl Frame {
                 let px = x as f64 + 0.5;
                 let py = y as f64 + 0.5;
                 let d = self.sdf(px, py).abs();
-                if d > 1.2 {
+                if d > half + 0.1 {
                     continue;
                 }
                 // The line is the base colour until the glow is strong, and
@@ -221,10 +226,188 @@ impl Frame {
                 let w = weight(px, py);
                 let t = ((w - 0.12) / 0.40).clamp(0.0, 1.0);
                 let colour = lerp(line, hot, t);
-                let coverage = (1.3 - d).clamp(0.0, 1.0);
+                let coverage = (half + 0.1 - d).clamp(0.0, 1.0);
                 surface.blend(x as u32, y as u32, colour, (coverage * 255.0) as u32);
             }
         }
+    }
+}
+
+/// The theme's geometry on one particular canvas.
+///
+/// The reference numbers live in [`Geo::new`] beside the theme file's own
+/// wording, and every one of them is multiplied by `s` on the way in, so no
+/// drawing function below ever sees a 1920x1080 constant. Percentages are the
+/// exception the amendment names: they are recomputed from the real canvas,
+/// because that is the whole point of writing them as percentages.
+#[derive(Clone, Copy)]
+struct Geo {
+    /// The real canvas: what the firmware's GOP actually gave us.
+    w: u32,
+    h: u32,
+    /// Amendment §1: `s = min(W / 1920, H / 1080)`.
+    s: f64,
+
+    /// Outer frame: 160..1762 by 164..917, corners cut by 49 px.
+    outer: Frame,
+    /// Inner panel: 206..1724 by 201..882, corners cut by 30 px.
+    panel: Frame,
+    /// The header band: the panel's top edge down to the divider, ending in a
+    /// cut at x 700..742 (reference: the band's right edge is a 45 degree cut).
+    band_top_y: f64,
+    divider_y: f64,
+    band_right: f64,
+    band_cut: f64,
+    /// The divider runs to 1690 and then bends down to meet the panel's edge.
+    divider_end: f64,
+    divider_bend: f64,
+    /// The footer's rule, and the same bend on its right end.
+    footer_rule_y: f64,
+    footer_rule_x0: f64,
+    footer_rule_end: f64,
+
+    /// The menu box, from theme.txt's percentages of the real canvas.
+    menu_x: i32,
+    menu_y: i32,
+    menu_w: i32,
+    menu_h: i32,
+    /// The row: `item_height`, the pitch it repeats at, and its padding.
+    item_h: i32,
+    item_pitch: i32,
+    item_pad: i32,
+    /// `icon_width` and the mark's own 67:52 aspect at that width.
+    icon_w: i32,
+    icon_h: i32,
+    /// theme.txt `item_icon_space`.
+    icon_space: i32,
+    row_radius: f64,
+
+    /// The header's `A`: 67x52 at (256,219).
+    head_mark_x: f64,
+    head_mark_y: f64,
+    head_mark_w: f64,
+    head_mark_h: f64,
+}
+
+impl Geo {
+    /// The geometry for a `w x h` canvas, or `None` when that canvas is too
+    /// small to carry the menu (amendment §5) — the caller then leaves the
+    /// plain boot log on screen, exactly as on the `log` path.
+    fn new(w: u32, h: u32) -> Option<Geo> {
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let sw = w as f64 / REF_W as f64;
+        let sh = h as f64 / REF_H as f64;
+        // `min`, not the mean: a canvas wider than 16:9 has to fit in height.
+        let s = if sw < sh { sw } else { sh };
+        if s <= 0.0 {
+            return None;
+        }
+        // §5's two gates. The height one is measured on the reference canvas
+        // scaled by `s` — the size the design is actually being drawn at —
+        // because `H * s` as literally written is `H * H / 1080` on a 16:9
+        // screen: 546 at 1366x768, which would switch the menu off on the very
+        // mode §6 gives values for and §7 demands a capture of. The row gate is
+        // the one that does the real work: 42 px x 0.333 = 14 px at 640x480.
+        if REF_H as f64 * s < MIN_DRAWN_H {
+            return None;
+        }
+        if 42.0 * s < MIN_ITEM_H as f64 {
+            return None;
+        }
+
+        let item_h = scaled_i(42.0, s, MIN_ITEM_H);
+        let spacing = scaled_i(9.0, s, MIN_LINE as i32);
+        Some(Geo {
+            w,
+            h,
+            s,
+            outer: Frame {
+                x0: 160.5,
+                y0: 164.5,
+                x1: 1762.5,
+                y1: 918.5,
+                chamfer: 49.0,
+            }
+            .scaled(s),
+            panel: Frame {
+                x0: 207.0,
+                y0: 202.0,
+                x1: 1724.0,
+                y1: 885.0,
+                chamfer: 30.0,
+            }
+            .scaled(s),
+            band_top_y: 202.0 * s,
+            divider_y: 274.0 * s,
+            band_right: 700.0 * s,
+            band_cut: 42.0 * s,
+            divider_end: 1690.0 * s,
+            divider_bend: 22.0 * s,
+            footer_rule_y: 811.0 * s,
+            footer_rule_x0: 248.0 * s,
+            footer_rule_end: 1685.0 * s,
+
+            // theme.txt: left 24%, top 33%, width 52%, height 40%. The
+            // percentages are not scaled — they are taken off the real canvas,
+            // which is what a percentage is for. Truncated, as the reference
+            // 460.8 -> 460 and 356.4 -> 356 were.
+            menu_x: (0.24 * w as f64) as i32,
+            menu_y: (0.33 * h as f64) as i32,
+            menu_w: (0.52 * w as f64) as i32,
+            menu_h: (0.40 * h as f64) as i32,
+            item_h,
+            item_pitch: item_h + spacing,
+            item_pad: scaled_i(10.0, s, MIN_TEXT_PAD),
+            icon_w: scaled_i(25.0, s, MIN_ICON),
+            // 19 reference pixels: 25 wide at the mark's own 67:52 aspect.
+            icon_h: scaled_i(19.0, s, MIN_ICON),
+            icon_space: scaled_i(15.0, s, MIN_TEXT_PAD),
+            row_radius: scaled_f(4.0, s, MIN_LINE),
+
+            head_mark_x: 256.0 * s,
+            head_mark_y: 219.0 * s,
+            head_mark_w: 67.0 * s,
+            head_mark_h: 52.0 * s,
+        })
+    }
+
+    /// A reference coordinate, scaled: a position, so no minimum applies.
+    fn at(&self, v: f64) -> f64 {
+        v * self.s
+    }
+
+    /// A reference length, scaled and rounded to whole pixels (`.5` up), never
+    /// below `min` (amendment §2 and §4).
+    fn px(&self, v: f64, min: i32) -> i32 {
+        scaled_i(v, self.s, min)
+    }
+
+    /// A reference length that stays fractional — a radius, a stroke half-width
+    /// — scaled, never below `min`.
+    fn len(&self, v: f64, min: f64) -> f64 {
+        scaled_f(v, self.s, min)
+    }
+}
+
+/// `v * s`, rounded to the nearest whole pixel with `.5` up, floored at `min`.
+fn scaled_i(v: f64, s: f64, min: i32) -> i32 {
+    let r = (v * s + 0.5) as i32;
+    if r < min {
+        min
+    } else {
+        r
+    }
+}
+
+/// `v * s`, kept fractional, floored at `min`.
+fn scaled_f(v: f64, s: f64, min: f64) -> f64 {
+    let r = v * s;
+    if r < min {
+        min
+    } else {
+        r
     }
 }
 
@@ -233,7 +416,7 @@ impl Frame {
 /// The reference lights the frame at its top-left and bottom-right corners and
 /// lets the glow run along the edges away from them (sampled: the top edge is
 /// bright to x≈900 and gone by x≈1200; the bottom edge the same, mirrored).
-fn corner_weight(x: f64, y: f64) -> f64 {
+fn corner_weight(g: &Geo, x: f64, y: f64) -> f64 {
     // Each lobe is an ellipse: the reference lets the light run far along the
     // edges (the top edge is lit to x≈1000) and much less far across them.
     let lobe = |cx: f64, cy: f64, rx: f64, ry: f64| -> f64 {
@@ -242,8 +425,8 @@ fn corner_weight(x: f64, y: f64) -> f64 {
         let t = 1.0 / (1.0 + dx * dx + dy * dy);
         t * t * t
     };
-    let a = lobe(190.0, 180.0, 700.0, 320.0);
-    let b = lobe(1730.0, 900.0, 700.0, 320.0);
+    let a = lobe(g.at(190.0), g.at(180.0), g.at(700.0), g.at(320.0));
+    let b = lobe(g.at(1730.0), g.at(900.0), g.at(700.0), g.at(320.0));
     if a > b {
         a
     } else {
@@ -254,10 +437,13 @@ fn corner_weight(x: f64, y: f64) -> f64 {
 /// The falloff of the halo with distance from the frame, with no `exp` in `core`.
 ///
 /// Two terms: a tight core that saturates on the line itself, and a wide, faint
-/// wash that is the ambient warmth inside the frame.
-fn halo(d: f64) -> f64 {
-    let core = 1.0 / (1.0 + (d / 30.0) * (d / 30.0));
-    let wash = 1.0 / (1.0 + (d / 120.0) * (d / 120.0));
+/// wash that is the ambient warmth inside the frame. Both widths are reference
+/// pixels, so they scale with `s`.
+fn halo(d: f64, s: f64) -> f64 {
+    let core_w = 30.0 * s;
+    let wash_w = 120.0 * s;
+    let core = 1.0 / (1.0 + (d / core_w) * (d / core_w));
+    let wash = 1.0 / (1.0 + (d / wash_w) * (d / wash_w));
     core * core * 320.0 + wash * wash * 26.0
 }
 
@@ -279,10 +465,9 @@ fn seg_distance(px: f64, py: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
 }
 
 /// One thin segment with a one-pixel analytic edge.
-fn segment(surface: &Surface, x0: f64, y0: f64, x1: f64, y1: f64, rgb: u32) {
+fn segment(surface: &Surface, x0: f64, y0: f64, x1: f64, y1: f64, half: f64, rgb: u32) {
     // The reference's rules are two pixels of solid colour, so the coverage has
     // to reach 1 at half a pixel either side of the centre line.
-    const HALF_WIDTH: f64 = 1.6;
     let bx0 = floor_i(x0.min(x1) - 2.0);
     let bx1 = ceil_i(x0.max(x1) + 2.0);
     let by0 = floor_i(y0.min(y1) - 2.0);
@@ -290,7 +475,7 @@ fn segment(surface: &Surface, x0: f64, y0: f64, x1: f64, y1: f64, rgb: u32) {
     for y in by0..=by1 {
         for x in bx0..=bx1 {
             let d = seg_distance(x as f64 + 0.5, y as f64 + 0.5, x0, y0, x1, y1);
-            let coverage = (HALF_WIDTH - d).clamp(0.0, 1.0);
+            let coverage = (half - d).clamp(0.0, 1.0);
             if coverage <= 0.0 {
                 continue;
             }
@@ -409,8 +594,19 @@ fn mark(surface: &Surface, x: f64, y: f64, w: f64, h: f64, rgb: u32, seam: u32) 
 }
 
 /// A run of parallel slashes: the header's divider hatch and the footer's.
-fn hatch(surface: &Surface, x: f64, y_bottom: f64, y_top: f64, count: i32, pitch: f64, lean: f64) {
-    let thickness = if y_bottom - y_top > 20.0 { 3.2 } else { 2.4 };
+///
+/// `thickness` and `pitch` are already in pixels of the canvas being drawn on,
+/// so this is the one place that does not care which resolution it is.
+fn hatch(
+    surface: &Surface,
+    x: f64,
+    y_bottom: f64,
+    y_top: f64,
+    count: i32,
+    pitch: f64,
+    lean: f64,
+    thickness: f64,
+) {
     for k in 0..count {
         let x0 = x + pitch * k as f64;
         let points = [
@@ -427,7 +623,7 @@ fn hatch(surface: &Surface, x: f64, y_bottom: f64, y_top: f64, count: i32, pitch
 // The screen
 // ---------------------------------------------------------------------------
 
-/// How far from the outer frame the glow can still be seen.
+/// How far from the outer frame the glow can still be seen, in reference pixels.
 ///
 /// The glow is `halo(d) * w` with `w <= 1`, and `halo(260) = 0.86 < 1`: past
 /// this distance no pixel can reach the threshold that would light it, so the
@@ -456,15 +652,15 @@ fn cbrt(v: f64) -> f64 {
 /// and each lobe is a function of the elliptical distance from its corner, so
 /// the pixels that can pass that test are the two ellipses' intersections with
 /// the row — a range, returned here.
-fn halo_band(py: f64, width: u32) -> (u32, u32) {
-    let d_row = if py < OUTER.y0 {
-        OUTER.y0 - py
-    } else if py > OUTER.y1 {
-        py - OUTER.y1
+fn halo_band(g: &Geo, py: f64, width: u32) -> (u32, u32) {
+    let d_row = if py < g.outer.y0 {
+        g.outer.y0 - py
+    } else if py > g.outer.y1 {
+        py - g.outer.y1
     } else {
         0.0
     };
-    let threshold = 1.0 / halo(d_row);
+    let threshold = 1.0 / halo(d_row, g.s);
     if threshold >= 1.0 {
         return (0, 0);
     }
@@ -473,8 +669,8 @@ fn halo_band(py: f64, width: u32) -> (u32, u32) {
     let mut x0 = f64::MAX;
     let mut x1 = f64::MIN;
     for (cx, cy, rx, ry) in [
-        (190.0, 180.0, 700.0, 320.0),
-        (1730.0, 900.0, 700.0, 320.0),
+        (g.at(190.0), g.at(180.0), g.at(700.0), g.at(320.0)),
+        (g.at(1730.0), g.at(900.0), g.at(700.0), g.at(320.0)),
     ] {
         let dy = (py - cy) / ry;
         let room = reach - dy * dy;
@@ -500,26 +696,27 @@ fn halo_band(py: f64, width: u32) -> (u32, u32) {
 }
 
 /// Desktop, frame and panel: everything that does not move.
-fn background(surface: &Surface) {
+fn background(g: &Geo, surface: &Surface) {
+    let reach = g.at(HALO_REACH);
     // 1. The desktop, plus the frame's halo, in one pass. The row is laid down
     //    as a fill and the halo is computed only in the band where it shows.
-    let width = CANVAS_W.min(surface.width);
-    let height = CANVAS_H.min(surface.height);
+    let width = surface.width;
+    let height = surface.height;
     for y in 0..height {
         surface.row_fill(y, 0, width, DESKTOP);
         let py = y as f64 + 0.5;
-        let (band_x0, band_x1) = halo_band(py, width);
+        let (band_x0, band_x1) = halo_band(g, py, width);
         if band_x1 <= band_x0 {
             continue;
         }
         // The interior is more than HALO_REACH from every edge of the frame, so
         // it cannot be lit: the band is two runs — outside the outline and
         // inside it — and never the middle.
-        let interior = py > OUTER.y0 + HALO_REACH && py < OUTER.y1 - HALO_REACH;
+        let interior = py > g.outer.y0 + reach && py < g.outer.y1 - reach;
         let (inner_x0, inner_x1) = if interior {
             (
-                ceil_i(OUTER.x0 + HALO_REACH).max(0) as u32,
-                floor_i(OUTER.x1 - HALO_REACH).max(0) as u32,
+                ceil_i(g.outer.x0 + reach).max(0) as u32,
+                floor_i(g.outer.x1 - reach).max(0) as u32,
             )
         } else {
             (width, width)
@@ -530,19 +727,19 @@ fn background(surface: &Surface) {
         ] {
             for x in span_x0..span_x1 {
                 let px = x as f64 + 0.5;
-                let w = corner_weight(px, py);
+                let w = corner_weight(g, px, py);
                 if w < 0.004 {
                     continue;
                 }
-                let d = OUTER.sdf(px, py).abs();
-                if d > 420.0 {
+                let d = g.outer.sdf(px, py).abs();
+                if d > g.at(420.0) {
                     continue;
                 }
-                let g = halo(d) * w;
-                if g <= 1.0 {
+                let glow = halo(d, g.s) * w;
+                if glow <= 1.0 {
                     continue;
                 }
-                let a = g.min(240.0) as u32;
+                let a = glow.min(240.0) as u32;
                 surface.blend(x, y, FRAME_HOT, a);
             }
         }
@@ -550,10 +747,10 @@ fn background(surface: &Surface) {
 
     // 2. The header band: a warm panel between the top edge and the divider,
     //    its right end cut at 45 degrees.
-    let band_top = BAND_TOP_Y;
-    let band_bottom = DIVIDER_Y;
-    let x0 = PANEL.x0;
-    let x1 = BAND_RIGHT + BAND_CUT;
+    let band_top = g.band_top_y;
+    let band_bottom = g.divider_y;
+    let x0 = g.panel.x0;
+    let x1 = g.band_right + g.band_cut;
     for y in floor_i(band_top)..=ceil_i(band_bottom) {
         for x in floor_i(x0)..=ceil_i(x1) {
             let px = x as f64 + 0.5;
@@ -561,7 +758,7 @@ fn background(surface: &Surface) {
             // The cut: the band's right edge slopes from (BAND_RIGHT, top) to
             // (BAND_RIGHT + BAND_CUT, bottom).
             let t = ((py - band_top) / (band_bottom - band_top)).clamp(0.0, 1.0);
-            let edge = BAND_RIGHT + BAND_CUT * t;
+            let edge = g.band_right + g.band_cut * t;
             if px > edge || px < x0 || py < band_top || py > band_bottom {
                 continue;
             }
@@ -574,175 +771,290 @@ fn background(surface: &Surface) {
     //    top of it, so the path climbs the left edge, runs along the band's top
     //    edge and down its cut, then along the divider to the right edge.
     let path = [
-        (PANEL.x0, 240.0),
-        (245.0, BAND_TOP_Y),
-        (BAND_RIGHT, BAND_TOP_Y),
-        (BAND_RIGHT + BAND_CUT, DIVIDER_Y),
-        (DIVIDER_END, DIVIDER_Y),
-        (PANEL.x1, DIVIDER_Y + DIVIDER_BEND),
-        (PANEL.x1, 855.0),
-        (1694.0, PANEL.y1),
-        (236.0, PANEL.y1),
-        (PANEL.x0, 852.0),
-        (PANEL.x0, 240.0),
+        (g.panel.x0, g.at(240.0)),
+        (g.at(245.0), g.band_top_y),
+        (g.band_right, g.band_top_y),
+        (g.band_right + g.band_cut, g.divider_y),
+        (g.divider_end, g.divider_y),
+        (g.panel.x1, g.divider_y + g.divider_bend),
+        (g.panel.x1, g.at(855.0)),
+        (g.at(1694.0), g.panel.y1),
+        (g.at(236.0), g.panel.y1),
+        (g.panel.x0, g.at(852.0)),
+        (g.panel.x0, g.at(240.0)),
     ];
+    let hairline = g.len(1.6, MIN_LINE * 0.5);
     for pair in path.windows(2) {
-        segment(surface, pair[0].0, pair[0].1, pair[1].0, pair[1].1, PANEL_LINE);
+        segment(
+            surface,
+            pair[0].0,
+            pair[0].1,
+            pair[1].0,
+            pair[1].1,
+            hairline,
+            PANEL_LINE,
+        );
     }
     // The band's top edge and its corner are the part of the outline the header
     // lights: bright at the corner, fading to the panel's own colour by x 760.
-    for x in 206..=BAND_RIGHT as i32 {
-        let t = ((x as f64 - 206.0) / 554.0).clamp(0.0, 1.0);
+    let edge_x0 = g.at(206.0);
+    let edge_x1 = g.band_right;
+    let fade = g.at(760.0) - edge_x0;
+    for x in edge_x0 as i32..=edge_x1 as i32 {
+        let t = ((x as f64 - edge_x0) / fade).clamp(0.0, 1.0);
         let colour = lerp(PANEL_LINE_HOT, PANEL_LINE, t);
-        surface.blend(x as u32, BAND_TOP_Y as u32, colour, 255);
-        surface.blend(x as u32, BAND_TOP_Y as u32 + 1, colour, 200);
+        surface.blend(x as u32, g.band_top_y as u32, colour, 255);
+        surface.blend(x as u32, g.band_top_y as u32 + 1, colour, 200);
     }
-    for y in 202..=240 {
-        let t = ((y as f64 - 202.0) / 38.0).clamp(0.0, 1.0);
+    let corner_y0 = g.band_top_y;
+    let corner_y1 = g.at(240.0);
+    for y in corner_y0 as i32..=corner_y1 as i32 {
+        let t = ((y as f64 - corner_y0) / (corner_y1 - corner_y0)).clamp(0.0, 1.0);
         let colour = lerp(PANEL_LINE_HOT, PANEL_LINE, t);
-        let x = (245.0 - (y as f64 - 202.0) * 1.05) as u32;
+        let x = (g.at(245.0) - (y as f64 - corner_y0) * 1.05) as u32;
         surface.blend(x, y as u32, colour, 255);
         surface.blend(x + 1, y as u32, colour, 200);
     }
 
-    // 4. The outer frame: the one line on the screen with a halo around it.
-    OUTER.draw(surface, FRAME_LINE, FRAME_HOT_LINE, corner_weight);
+    // 4. The outer frame: the one line on the screen with a halo around it. The
+    //    theme's 2 px contour, so 1.2 x s either side of the path.
+    g.outer.draw(
+        surface,
+        FRAME_LINE,
+        FRAME_HOT_LINE,
+        g.len(1.2, MIN_LINE * 0.5),
+        |px, py| corner_weight(g, px, py),
+    );
 }
 
 /// The header's divider and the footer's rule.
-fn rules(surface: &Surface) {
+fn rules(g: &Geo, surface: &Surface) {
+    let half = g.len(1.6, MIN_LINE * 0.5);
     // The header band's cut: from the top edge down to the divider.
     segment(
         surface,
-        BAND_RIGHT,
-        BAND_TOP_Y,
-        BAND_RIGHT + BAND_CUT,
-        DIVIDER_Y,
+        g.band_right,
+        g.band_top_y,
+        g.band_right + g.band_cut,
+        g.divider_y,
+        half,
         PANEL_LINE,
     );
     // The divider from the panel's left edge to the band's cut.
-    segment(surface, PANEL.x0, DIVIDER_Y, BAND_RIGHT + BAND_CUT, DIVIDER_Y, PANEL_LINE);
+    segment(
+        surface,
+        g.panel.x0,
+        g.divider_y,
+        g.band_right + g.band_cut,
+        g.divider_y,
+        half,
+        PANEL_LINE,
+    );
     // The footer's rule, with the same bend on its right end.
     segment(
         surface,
-        FOOTER_RULE_X0,
-        FOOTER_RULE_Y,
-        FOOTER_RULE_END,
-        FOOTER_RULE_Y,
+        g.footer_rule_x0,
+        g.footer_rule_y,
+        g.footer_rule_end,
+        g.footer_rule_y,
+        half,
         FOOTER_RULE,
     );
     segment(
         surface,
-        FOOTER_RULE_END,
-        FOOTER_RULE_Y,
-        PANEL.x1,
-        FOOTER_RULE_Y + 29.0,
+        g.footer_rule_end,
+        g.footer_rule_y,
+        g.panel.x1,
+        g.footer_rule_y + g.at(29.0),
+        half,
         FOOTER_RULE,
     );
 }
 
+/// The row's text baseline: the whole 8x16 cell, centred in the row.
+///
+/// The font is never scaled (amendment §3), so what follows `s` is where the
+/// cell sits, not how big it is. `FONT_DESCENT` is the part of the cell below
+/// the baseline, so a centred cell puts the baseline `FONT_H - FONT_DESCENT`
+/// above the cell's bottom — 26 px below the row's top at 1920x1080, and 20 px
+/// at 1366x768, where the row is 30 px.
+fn row_baseline(g: &Geo, top: i32) -> i32 {
+    top + (g.item_h - FONT_H) / 2 + (FONT_H - FONT_DESCENT)
+}
+
 /// The three menu rows: outline, fill when selected, icon and label.
-fn rows(surface: &Surface, atlas: &Atlas) {
+fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
     const LABELS: [&str; 3] = [
         "ARGUS OS (default)",
         "Advanced options for ARGUS OS",
         "System setup (UEFI)",
     ];
+    let border = g.px(2.0, MIN_LINE as i32) as f64;
+    let hairline = g.len(1.4, MIN_LINE * 0.5);
+    let limit = g.menu_y + g.menu_h;
     for (index, label) in LABELS.iter().enumerate() {
-        let top = MENU_Y + ITEM_PITCH * index as i32;
-        let bottom = top + ITEM_H - 1;
-        let left = MENU_X;
-        let right = MENU_X + MENU_W - 1;
+        let top = g.menu_y + g.item_pitch * index as i32;
+        let bottom = top + g.item_h - 1;
+        // A row that would fall out of the menu box is not drawn: the box is
+        // the theme's, and a row outside it would be a layout defect.
+        if bottom >= limit {
+            break;
+        }
+        let left = g.menu_x;
+        let right = g.menu_x + g.menu_w - 1;
         if index == 0 {
-            surface.rounded_rect(left, top, right, bottom, ROW_RADIUS, ROW_FILL_SELECTED);
+            surface.rounded_rect(left, top, right, bottom, g.row_radius, ROW_FILL_SELECTED);
             surface.rounded_rect_border(
                 left,
                 top,
                 right,
                 bottom,
-                ROW_RADIUS,
-                2.0,
+                g.row_radius,
+                border,
                 ROW_EDGE_SELECTED,
             );
         } else {
-            surface.rounded_rect_border(left, top, right, bottom, ROW_RADIUS, 1.4, ROW_EDGE);
+            surface.rounded_rect_border(
+                left,
+                top,
+                right,
+                bottom,
+                g.row_radius,
+                hairline,
+                ROW_EDGE,
+            );
         }
 
         // Icon box: item_padding in, then icon_width, then item_icon_space.
-        let icon_x = (left + ITEM_PAD) as f64;
-        let icon_y = (top + (ITEM_H - ICON_H) / 2) as f64;
+        let icon_x = (left + g.item_pad) as f64;
+        let icon_y = (top + (g.item_h - g.icon_h) / 2) as f64;
         let ink = if index == 0 { MARK } else { MARK_DIM };
         mark(
             surface,
             icon_x,
             icon_y,
-            ICON_W as f64,
-            ICON_H as f64,
+            g.icon_w as f64,
+            g.icon_h as f64,
             ink,
             ROW_FILL_SELECTED,
         );
 
-        let text_x = left + ITEM_PAD + ICON_W + ICON_SPACE;
+        let text_x = left + g.item_pad + g.icon_w + g.icon_space;
         let colour = if index == 0 {
             TEXT_ROW_SELECTED
         } else {
             TEXT_ROW
         };
-        surface.text(atlas, MONO_ROW, text_x, top + 26, label, colour);
+        surface.text(atlas, MONO_ROW, text_x, row_baseline(g, top), label, colour);
     }
 }
 
 /// Header: the mark, the wordmark, the hatched divider and the right-hand label.
-fn header(surface: &Surface, atlas: &Atlas) {
+fn header(g: &Geo, surface: &Surface, atlas: &Atlas) {
     mark(
         surface,
-        HEAD_MARK_X,
-        HEAD_MARK_Y,
-        HEAD_MARK_W,
-        HEAD_MARK_H,
+        g.head_mark_x,
+        g.head_mark_y,
+        g.head_mark_w,
+        g.head_mark_h,
         MARK,
         BAND_TOP,
     );
-    surface.text(atlas, MONO_HEAD, 345, 243, "ARGUS", TEXT_HEAD);
+    surface.text(
+        atlas,
+        MONO_HEAD,
+        g.at(345.0) as i32,
+        g.at(243.0) as i32,
+        "ARGUS",
+        TEXT_HEAD,
+    );
     // The hatched divider: nine slashes, 24 px tall, 14 px apart (sampled
     // 543..669 by 231..255).
-    hatch(surface, 543.0, 255.0, 231.0, 9, 14.0, 6.0);
+    hatch(
+        surface,
+        g.at(543.0),
+        g.at(255.0),
+        g.at(231.0),
+        9,
+        g.len(14.0, MIN_LINE),
+        g.len(6.0, MIN_LINE),
+        g.len(3.2, MIN_LINE),
+    );
 
     // The right-hand label names this screen for what it is. The reference says
     // "GRUB BOOT MENU"; this is not GRUB and does not claim to be.
-    let width = surface.text(atlas, MONO_LABEL, 1405, 241, "ARGUS BOOT MENU", TEXT_LABEL);
-    let slash_x = (1405 + width + 34) as f64;
+    let label_x = g.at(1405.0) as i32;
+    let baseline = g.at(241.0) as i32;
+    let width = surface.text(atlas, MONO_LABEL, label_x, baseline, "ARGUS BOOT MENU", TEXT_LABEL);
+    let slash_x = label_x as f64 + width as f64 + g.at(34.0);
+    let step = g.len(10.0, MIN_LINE);
+    let y_bottom = g.at(248.0);
+    let y_top = g.at(228.0);
+    let lean = g.len(6.0, MIN_LINE);
+    let thickness = g.len(3.6, MIN_LINE);
     for k in 0..2 {
-        let x = slash_x + 10.0 * k as f64;
-        let points = [(x, 248.0), (x + 6.0, 228.0), (x + 9.6, 228.0), (x + 3.6, 248.0)];
+        let x = slash_x + step * k as f64;
+        let points = [
+            (x, y_bottom),
+            (x + lean, y_top),
+            (x + lean + thickness, y_top),
+            (x + thickness, y_bottom),
+        ];
         polygon(surface, &points, MARK);
     }
 }
 
 /// Footer: the sentence, its accent and the hatch on the right.
-fn footer(surface: &Surface, atlas: &Atlas) {
-    surface.text(atlas, MONO_LABEL, 267, 848, "ARGUS", TEXT_HEAD);
+fn footer(g: &Geo, surface: &Surface, atlas: &Atlas) {
+    surface.text(
+        atlas,
+        MONO_LABEL,
+        g.at(267.0) as i32,
+        g.at(848.0) as i32,
+        "ARGUS",
+        TEXT_HEAD,
+    );
+    let step = g.len(10.0, MIN_LINE);
+    let y_bottom = g.at(851.0);
+    let y_top = g.at(833.0);
+    let lean = g.len(6.0, MIN_LINE);
+    let thickness = g.len(3.6, MIN_LINE);
     for k in 0..2 {
-        let x = 354.0 + 10.0 * k as f64;
-        let points = [(x, 851.0), (x + 6.0, 833.0), (x + 9.6, 833.0), (x + 3.6, 851.0)];
+        let x = g.at(354.0) + step * k as f64;
+        let points = [
+            (x, y_bottom),
+            (x + lean, y_top),
+            (x + lean + thickness, y_top),
+            (x + thickness, y_bottom),
+        ];
         polygon(surface, &points, MARK);
     }
     surface.text(
         atlas,
         MONO_ROW,
-        398,
-        845,
+        g.at(398.0) as i32,
+        g.at(845.0) as i32,
         "boot sequence ready",
         TEXT_DIM,
     );
-    hatch(surface, 1574.0, 850.0, 834.0, 6, 15.0, 4.0);
+    hatch(
+        surface,
+        g.at(1574.0),
+        g.at(850.0),
+        g.at(834.0),
+        6,
+        g.len(15.0, MIN_LINE),
+        g.len(4.0, MIN_LINE),
+        g.len(2.4, MIN_LINE),
+    );
 }
 
-/// Draw the EMBER screen into `fb`.
+/// Draw the EMBER screen into `fb`, at whatever resolution `fb` is.
+///
+/// Returns [`Skip::CanvasTooSmall`] when the mode cannot carry the layout: the
+/// boot log console has been drawing since the banner and is left on screen, so
+/// the machine still shows a readable boot rather than a shrunken design.
 pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
-    if fb.width != CANVAS_W || fb.height != CANVAS_H {
-        return Err(Skip::NotMeasuredMode);
-    }
     // SAFETY: the loader paints one screen at a time on one thread, and the
     // borrow ends when `paint` returns — nothing else refers to `CANVAS`.
     let canvas = unsafe {
@@ -752,16 +1064,19 @@ pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
         )
     };
     let surface = Surface::buffered(fb, canvas)?;
+    let Some(g) = Geo::new(surface.width, surface.height) else {
+        return Err(Skip::CanvasTooSmall);
+    };
     let Some(atlas) = Atlas::parse() else {
         return Err(Skip::AtlasUnusable);
     };
-    background(&surface);
-    rules(&surface);
-    header(&surface, &atlas);
-    rows(&surface, &atlas);
-    footer(&surface, &atlas);
+    background(&g, &surface);
+    rules(&g, &surface);
+    header(&g, &surface, &atlas);
+    rows(&g, &surface, &atlas);
+    footer(&g, &surface, &atlas);
     // The screen is composed; this is the only place it reaches the
-    // framebuffer, one run of 1920 pixels per row.
+    // framebuffer, one run of `width` pixels per row.
     surface.flush();
     Ok(())
 }
