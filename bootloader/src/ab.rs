@@ -64,6 +64,18 @@ pub fn mark(step: u8) {
             options(nomem, nostack, preserves_flags)
         );
     }
+    // The byte leaves the VM inside the `out`; the harness still has to see it
+    // on a socket, connect to QMP and ask QEMU to stop. Without this pause the
+    // guest runs on — under TCG it finishes the very write the marker announces
+    // before the host can react — and the "cut at the write boundary" becomes a
+    // cut *after* the write. The wait is bounded (~20 ms of the host's TSC) and
+    // costs nothing when nothing is listening: it is the handshake that makes
+    // §10's real power cut land where it says it does.
+    // SAFETY: `rdtsc` is available on every x86-64 this loader targets.
+    let start = unsafe { core::arch::x86_64::_rdtsc() };
+    while unsafe { core::arch::x86_64::_rdtsc() }.wrapping_sub(start) < 60_000_000 {
+        core::hint::spin_loop();
+    }
 }
 
 /// The step marker for a `Step`, and its name for the serial log.
@@ -134,12 +146,23 @@ pub fn read(bs: &BootServices, sfs: *mut SimpleFileSystem, ser: &mut Serial) -> 
 
     match abmeta::read_two(copy_a, copy_b) {
         Ok(r) => {
+            // `boot-ab-v1.md` §10 W0: a boot that finds one good copy and one
+            // never-written copy says so on the `loaded` line itself, in the
+            // field order of the spec (`seq`, `copy`, then the rest).
+            let other_absent = r.other == Some(CopyError::Absent);
+            let _ = write!(
+                ser,
+                "[ARGUS-AB] stage=meta event=loaded seq={} copy={}",
+                r.meta.seq,
+                r.copy.name()
+            );
+            if other_absent {
+                let _ = write!(ser, " detail=\"copy {} absent\"", r.copy.other().name());
+            }
             let _ = writeln!(
                 ser,
-                "[ARGUS-AB] stage=meta event=loaded seq={} epoch={} copy={} state={} attempts={} default={} candidate={} last_good={} pending_floor={} path={}",
-                r.meta.seq,
+                " epoch={} state={} attempts={} default={} candidate={} last_good={} pending_floor={} path={}",
                 r.meta.epoch,
-                r.copy.name(),
                 state::name(r.meta.state),
                 r.meta.attempts_used,
                 security::slot_name(r.meta.default_slot),
@@ -157,7 +180,8 @@ pub fn read(bs: &BootServices, sfs: *mut SimpleFileSystem, ser: &mut Serial) -> 
                 AB_PATH
             );
             // The other copy, reported only when it is not usable. A clean
-            // commit leaves both valid, and then there is nothing to say.
+            // commit leaves both valid, and then there is nothing to say. A
+            // copy that was never written is already on the `loaded` line.
             match r.other {
                 None => {
                     let _ = writeln!(
@@ -166,17 +190,23 @@ pub fn read(bs: &BootServices, sfs: *mut SimpleFileSystem, ser: &mut Serial) -> 
                         r.copy.name()
                     );
                 }
-                Some(reason) => {
-                    let _ = writeln!(
+                Some(CopyError::Absent) => {}
+                Some(_reason) => {
+                    // §10 W1/W3. `attempts_used` is carried only when it is
+                    // non-zero: the spec's W1 line has no such field and its W3
+                    // line does.
+                    let _ = write!(
                         ser,
-                        "[ARGUS-AB] stage=meta event=copy_torn copy={} crc_stored=0x{:08x} detail=\"using copy {} seq={} attempts_used={}\" reason={}",
+                        "[ARGUS-AB] stage=meta event=copy_torn copy={} crc_stored=0x{:08x} detail=\"using copy {} seq={}",
                         r.copy.other().name(),
                         r.other_crc,
                         r.copy.name(),
-                        r.meta.seq,
-                        r.meta.attempts_used,
-                        reason.detail()
+                        r.meta.seq
                     );
+                    if r.meta.attempts_used != 0 {
+                        let _ = write!(ser, " attempts_used={}", r.meta.attempts_used);
+                    }
+                    let _ = writeln!(ser, "\"");
                 }
             }
             MetaRead::Present(r)

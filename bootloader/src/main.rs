@@ -2469,9 +2469,9 @@ fn floor_pending_step(
                 (Some(a), Some(b)) if a.floor != b.floor => {
                     let _ = writeln!(
                         ser,
-                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 1 written, copy 2 not\" copy1={} copy2={}",
-                        a.floor, b.floor
+                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 1 written, copy 2 not\""
                     );
+                    let _ = (a.floor, b.floor);
                 }
                 (Some(a), None) => {
                     let _ = writeln!(

@@ -179,6 +179,7 @@ def cmd_write(args):
     if args.tear:
         t_which, _, t_off = args.tear.partition(":")
         t_off = int(t_off, 0)
+        check_tear_inside(t_off, RECORD_LEN, "an AB.META copy")
         base = 0 if t_which.upper() == "A" else COPY_STRIDE
         torn = bytearray(copy)
         torn[t_off:] = old[t_off:]
@@ -196,6 +197,20 @@ def cmd_write(args):
 
 FLOOR_MAGIC = b"ARGFLR01"
 FLOOR_COPY = 2048
+FLOOR_RECORD_LEN = 24
+
+
+def check_tear_inside(off, used, what):
+    """A tear past the used bytes changes nothing: the rest of the copy is zero
+    in both the old and the new record, so the torn copy is byte-identical to a
+    clean one and its CRC still matches. Every tear offset must be inside the
+    region the CRC covers, or the row proves nothing."""
+    if off >= used:
+        raise SystemExit(
+            f"tear at {off} B is in the zero padding of {what} (record is {used} B): "
+            f"the copy would stay CRC-valid and the row would prove nothing. "
+            f"Pick an offset below {used}."
+        )
 
 
 def cmd_floor(args):
@@ -209,6 +224,8 @@ def cmd_floor(args):
         return bytes(buf)
 
     new = encode(args.seq, args.floor)
+    # The file as it stands before this write: copy 1 at offset 0, copy 2 at
+    # offset 2048 (the loader's naming, and the order in which it reads them).
     if args.base:
         with open(args.base, "rb") as f:
             out = bytearray(f.read())
@@ -216,21 +233,22 @@ def cmd_floor(args):
     else:
         old = encode(args.seq, 1)
         out = bytearray(old + old)
-    # Copy 1 is at 0x800 (written first), copy 2 at 0x000 (written second).
-    out[FLOOR_COPY:FLOOR_COPY * 2] = new
-    out[0:FLOOR_COPY] = new
+
     if args.tear:
+        # A tear replaces the tail of one copy with what that copy held before.
+        # The other copy is *not* touched: the writer writes one copy at a time,
+        # so a torn second copy leaves the first one at its previous value.
         which, _, off = args.tear.partition(":")
         off = int(off, 0)
-        base = 0 if which == "2" else FLOOR_COPY
+        check_tear_inside(off, FLOOR_RECORD_LEN, "a FLOOR copy")
+        base = 0 if which == "1" else FLOOR_COPY
         old_copy = bytes(out[base:base + FLOOR_COPY])
-        if args.base:
-            with open(args.base, "rb") as f:
-                prev = f.read()
-            old_copy = prev[base:base + FLOOR_COPY]
         torn = bytearray(new)
         torn[off:] = old_copy[off:]
         out[base:base + FLOOR_COPY] = torn
+    else:
+        out[0:FLOOR_COPY] = new
+        out[FLOOR_COPY:FLOOR_COPY * 2] = new
     with open(args.out, "wb") as f:
         f.write(out)
     return 0
@@ -255,6 +273,36 @@ def cmd_show(args):
               f"attempts_used={attempts} crc=0x{crc:08x} stored=0x{crc_stored:08x} "
               f"{'OK' if crc == crc_stored else 'BAD'}")
     return 0
+
+
+def cmd_torn(args):
+    """Exit 0 only if the named copy carries the magic and fails its CRC.
+
+    This is the precondition of every `[SIMULAT]` row: a copy that is still
+    CRC-valid is a clean record, and booting it proves nothing about a torn
+    write. The test asserts this before it boots.
+    """
+    with open(args.file, "rb") as f:
+        data = f.read()
+    if args.floor:
+        idx = 0 if args.copy == "1" else FLOOR_COPY
+        chunk = data[idx:idx + FLOOR_COPY]
+        good = (len(chunk) == FLOOR_COPY and chunk[:8] == FLOOR_MAGIC
+                and zlib.crc32(chunk[:20]) & 0xFFFFFFFF
+                != struct.unpack_from("<I", chunk, 20)[0])
+        what = f"FLOOR copy {args.copy}"
+    else:
+        base = 0 if args.copy.upper() == "A" else COPY_STRIDE
+        chunk = data[base:base + COPY_LEN]
+        good = (len(chunk) == COPY_LEN and chunk[:8] == MAGIC
+                and zlib.crc32(chunk[:CRC_OFFSET]) & 0xFFFFFFFF
+                != struct.unpack_from("<I", chunk, CRC_OFFSET)[0])
+        what = f"AB.META copy {args.copy.upper()}"
+    if good:
+        print(f"{what}: torn (magic present, CRC invalid)")
+        return 0
+    print(f"{what}: NOT torn — magic absent or CRC still valid")
+    return 1
 
 
 def main():
@@ -292,6 +340,12 @@ def main():
     s = sub.add_parser("show")
     s.add_argument("file")
     s.set_defaults(func=cmd_show)
+
+    t = sub.add_parser("torn")
+    t.add_argument("file")
+    t.add_argument("--copy", required=True)
+    t.add_argument("--floor", action="store_true")
+    t.set_defaults(func=cmd_torn)
 
     args = p.parse_args()
     return args.func(args)

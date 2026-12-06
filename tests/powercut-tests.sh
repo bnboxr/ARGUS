@@ -25,6 +25,11 @@ cd "$ROOT"
 . "$ROOT/tests/lib.sh"
 
 [ -f "$ROOT/dist/argus-disk.img" ] || { echo "build first: ./build.sh"; exit 2; }
+# One boot of the matrix normally reaches the loader in ~3 s and the handoff in
+# ~20 s with the menu painted. 120 s is a margin for a host that is busy with
+# other work, not patience: a boot that has not reached the loader by then is
+# recorded as a firmware failure and repeated once.
+TEST_TIMEOUT="${TEST_TIMEOUT:-120}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/opt/argus-target}"
 
 WORK="$WORK_ROOT/powercut"
@@ -81,6 +86,12 @@ cut() {
 }
 
 # next_boot <dir> <name> — remove the hook instruction, boot again.
+#
+# A boot whose log carries neither OVMF's `BdsDxe: loading` hand-over nor the
+# loader's own banner never ran the loader: the firmware did not reach BDS and
+# the row has no result to read. That is recorded and the boot is repeated once,
+# because a starved host (this machine has two cores and no swap) can lose the
+# whole 120 s to POST; it is not a loader outcome either way.
 next_boot() {
     local dir="$1" name="$2" img="$1/dist/argus-disk.img"
     if [ "${KEEP_ABTEST:-0}" != "1" ]; then
@@ -88,6 +99,25 @@ next_boot() {
     fi
     RC="$(boot "$dir" "$name")"
     LOG="$dir/$name.log"
+    if ! grep -qa "\[ARGUS-LOADER\] stage=banner event=start" "$LOG"; then
+        printf '\033[1;33m[powercut]\033[0m %s: the firmware never launched the loader (no BdsDxe hand-over, no loader banner) — retrying the boot once\n' "$name"
+        printf 'the firmware never launched the loader\n' >> "$dir/$name.no-loader.txt"
+        RC="$(boot "$dir" "$name")"
+        LOG="$dir/$name.log"
+    fi
+}
+
+# assert_torn <label> <file> <copy> [--floor] — the precondition of every
+# [SIMULAT] row: the copy the row tears must be CRC-invalid *before* the boot
+# that has to make sense of it. A tear in the zero padding past record_len
+# leaves a byte-identical, still-valid copy, and the row would prove nothing.
+assert_torn() {
+    local label="$1" file="$2" copy="$3" extra="${4:-}"
+    if python3 "$META" torn "$file" --copy "$copy" $extra >/dev/null; then
+        pass "$label: copy $copy is CRC-invalid before the boot"
+    else
+        fail "$label: copy $copy is not torn (CRC still valid) — the row would prove nothing"
+    fi
 }
 
 # --- matrix output ----------------------------------------------------------
@@ -130,7 +160,7 @@ HDR
 # --- W0: bootstrap, copy A ------------------------------------------------
 # [SIMULAT] a tear at 1536 B in copy A of the bootstrap record: no valid copy,
 # magic present -> E_AB_CORRUPT, recovery offers re-initialisation.
-row_open "W0 (a)" "[SIMULAT] sector tear at 1536 B in copy A of the bootstrap record"
+row_open "W0 (a)" "[SIMULAT] sector tear at 128 B in copy A of the bootstrap record"
 dir="$WORK/w0a"; img="$(fresh "$dir")"
 python3 - "$WORK" <<'PY' > "$dir/zeros.meta"
 import sys
@@ -138,8 +168,9 @@ sys.stdout.buffer.write(b"\x00" * 8192)
 PY
 python3 "$META" write "$dir/ab.meta" --seq 1 --state STABLE --default A --last-good A \
     --slot A:STABLE,2,1,1 --copy A --base "$dir/zeros.meta" \
-    --tear A:1536 --tear-from "$dir/zeros.meta"
+    --tear A:128 --tear-from "$dir/zeros.meta"
 put_meta "$img" "$dir/ab.meta"
+assert_torn "W0a" "$dir/ab.meta" A
 next_boot "$dir" w0a
 expect_line "W0a recovery, no guessed boot" 'code=E_AB_CORRUPT'
 expect_line "W0a names both copies" 'copy A crc fail, copy B absent'
@@ -159,7 +190,7 @@ expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W0b booted nor
 row_close
 
 # --- W1: candidate install -------------------------------------------------
-row_open "W1 (a)" "[SIMULAT] sector tear at 2048 B in the target copy of the candidate commit"
+row_open "W1 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the candidate commit"
 dir="$WORK/w1a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 40 --state STABLE --default A --last-good A \
     --slot A:STABLE,2,1,1 --slot B:EMPTY,0,0,0
@@ -168,8 +199,9 @@ python3 "$META" write "$dir/new.meta" --seq 41 --state CANDIDATE_READY --default
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B --base "$dir/base.meta" \
     --seq 41 --state CANDIDATE_READY --default A --candidate B --attempts 0 \
     --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1 \
-    --tear B:2048 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W1a" "$dir/torn.meta" B
 next_boot "$dir" w1a
 expect_line "W1a torn copy B reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W1a previous record used" 'using copy A seq=40'
@@ -196,15 +228,16 @@ fi
 row_close
 
 # --- W2: the first attempt -------------------------------------------------
-row_open "W2 (a)" "[SIMULAT] sector tear at 1024 B in the target copy of attempt 1"
+row_open "W2 (a)" "[SIMULAT] sector tear at 128 B in the target copy of attempt 1"
 dir="$WORK/w2a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 41 --state CANDIDATE_READY --default A \
     --candidate B --attempts 0 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B \
     --seq 42 --state CANDIDATE_TRYING --default A --candidate B --attempts 1 \
     --boot-nonce 42 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1 \
-    --tear B:1024 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W2a" "$dir/torn.meta" B
 next_boot "$dir" w2a
 expect_line "W2a torn copy reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W2a attempt not durable" 'stage=attempt event=not_consumed'
@@ -224,15 +257,16 @@ expect_line "W2b attempt 1 was durable" 'stage=attempt event=consumed slot=B att
 row_close
 
 # --- W3: the second attempt ------------------------------------------------
-row_open "W3 (a)" "[SIMULAT] sector tear at 1024 B in the target copy of attempt 2"
+row_open "W3 (a)" "[SIMULAT] sector tear at 128 B in the target copy of attempt 2"
 dir="$WORK/w3a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 42 --state CANDIDATE_TRYING --default A \
     --candidate B --attempts 1 --boot-nonce 42 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B \
     --seq 43 --state CANDIDATE_TRYING --default A --candidate B --attempts 2 \
     --boot-nonce 43 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1 \
-    --tear B:1024 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W3a" "$dir/torn.meta" B
 next_boot "$dir" w3a
 expect_line "W3a torn copy A reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W3a only the last commit lost" 'using copy A seq=42 attempts_used=1'
@@ -262,15 +296,16 @@ expect_line "W4 rollback, not a fourth attempt" 'stage=rollback event=exhausted 
 row_close
 
 # --- W5: rollback ----------------------------------------------------------
-row_open "W5 (a)" "[SIMULAT] sector tear in the target copy of the rollback commit"
+row_open "W5 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the rollback commit"
 dir="$WORK/w5a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 44 --state CANDIDATE_TRYING --default A \
     --candidate B --attempts 3 --boot-nonce 44 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B \
     --seq 45 --state ROLLBACK --default A --last-good A --attempts 0 \
     --slot A:STABLE,2,1,1 --slot B:EMPTY,0,0,0 \
-    --tear B:1024 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W5a" "$dir/torn.meta" B
 next_boot "$dir" w5a
 expect_line "W5a rollback repeated identically" 'stage=rollback event=retry'
 expect_line "W5a exhaustion decided again" 'stage=rollback event=exhausted slot=B attempts_used=3 target=A'
@@ -290,15 +325,16 @@ expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W5b booted the
 row_close
 
 # --- W6: promotion ---------------------------------------------------------
-row_open "W6 (a)" "[SIMULAT] sector tear in the target copy of the promotion commit"
+row_open "W6 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the promotion commit"
 dir="$WORK/w6a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 42 --state CANDIDATE_TRYING --default A \
     --candidate B --attempts 1 --boot-nonce 42 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B \
     --seq 43 --state STABLE --default B --last-good B --pending-floor 2 \
     --slot A:STABLE,2,1,1 --slot B:STABLE,2,1,1 \
-    --tear B:2048 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W6a" "$dir/torn.meta" B
 abtest "$img" "step=W6 retry"
 KEEP_ABTEST=1 next_boot "$dir" w6a
 expect_line "W6a promotion re-derived and re-committed" 'stage=promote event=retry'
@@ -332,29 +368,31 @@ next_boot "$dir" w7a
 expect_line "W7a copy 1 written, copy 2 not" 'stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"'
 row_close
 
-row_open "W7 (b)" "[SIMULAT] sector tear at 512 B in floor copy 2"
+row_open "W7 (b)" "[SIMULAT] sector tear at 16 B in floor copy 2"
 dir="$WORK/w7b"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 43 --state STABLE --default B --last-good B \
     --pending-floor 2 --slot A:STABLE,2,1,1 --slot B:STABLE,2,1,1
 put_meta "$img" "$dir/base.meta"
 python3 "$META" floor --out "$dir/floor.bin" --floor 1 --seq 1
 put_floor "$img" "$dir/floor.bin"
-python3 "$META" floor --out "$dir/floor-torn.bin" --floor 2 --seq 44 --base "$dir/floor.bin" --tear 2:512
+python3 "$META" floor --out "$dir/floor-torn.bin" --floor 2 --seq 44 --base "$dir/floor.bin" --tear 2:16
 put_floor "$img" "$dir/floor-torn.bin"
+assert_torn "W7b" "$dir/floor-torn.bin" 2 --floor
 next_boot "$dir" w7b
 expect_line "W7b floor raised from copy 1" 'stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1'
 row_close
 
 # --- W8: clearing the journal ----------------------------------------------
-row_open "W8 (a)" "[SIMULAT] sector tear in the target copy of the pending_floor clear"
+row_open "W8 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the pending_floor clear"
 dir="$WORK/w8a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 43 --state STABLE --default B --last-good B \
     --pending-floor 2 --slot A:STABLE,2,1,1 --slot B:STABLE,2,1,1
 python3 "$META" write "$dir/torn.meta" --base "$dir/base.meta" --copy B \
     --seq 44 --state STABLE --default B --last-good B --pending-floor 0 \
     --slot A:STABLE,2,1,1 --slot B:STABLE,2,1,1 \
-    --tear B:2048 --tear-from "$dir/base.meta"
+    --tear B:128 --tear-from "$dir/base.meta"
 put_meta "$img" "$dir/torn.meta"
+assert_torn "W8a" "$dir/torn.meta" B
 python3 "$META" floor --out "$dir/floor.bin" --floor 2 --seq 2
 put_floor "$img" "$dir/floor.bin"
 next_boot "$dir" w8a
