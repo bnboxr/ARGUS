@@ -152,18 +152,18 @@ Stările sunt în `state` (0x02B). Fiecare tranziție este un commit (§4.2) și
 | T2 | FACTORY | RECOVERY | metadate absente și niciun slot verificabil | W0 nu se face; `E_AB_ABSENT`, recovery |
 | T3 | STABLE | CANDIDATE_READY | instalare verificată în slotul inactiv (§3) | W1: `candidate_slot`, intrare slot `CANDIDATE`, `attempts_used = 0` |
 | T4 | CANDIDATE_READY | CANDIDATE_TRYING | loader selectează candidatul, consumă încercarea 1, predă controlul | W2: `attempts_used = 1`, `boot_nonce = N` |
-| T5 | CANDIDATE_TRYING | CANDIDATE_CONFIRMED | boot următor găsește confirmare cu `nonce`, `slot`, `security_version` și `ab_seq` potrivite | niciunul; decizia se ia în RAM, commit-ul este T6 |
+| T5 | CANDIDATE_TRYING | CANDIDATE_CONFIRMED | boot următor găsește o confirmare care trece **toate cele opt teste** din `boot-confirm-v1.md` §4 (`slot`, `ab_epoch`, `ab_seq`, `boot_nonce`, `security_version`, `slot_generation`, `kernel_digest`, `milestone`) | niciunul; decizia se ia în RAM, commit-ul este T6 |
 | T6 | CANDIDATE_CONFIRMED | STABLE | promovare | W6: intrare slot `STABLE`, `default_slot` = el, `candidate_slot = 0xFF`, `attempts_used = 0`, `pending_floor = security_version`, `boot_nonce = 0`, `last_good_slot` = el |
 | T7 | CANDIDATE_TRYING | CANDIDATE_TRYING | boot următor fără confirmare potrivită și `attempts_used < 3` | W3/W4: `attempts_used + 1`, `boot_nonce` nou |
-| T8 | CANDIDATE_TRYING | ROLLBACK | boot următor fără confirmare potrivită și `attempts_used = 3` | W5: intrare candidat `EMPTY`, `candidate_slot = 0xFF`, `attempts_used = 0`, `boot_nonce = 0`, `default_slot` neschimbat |
-| T9 | ROLLBACK | STABLE | bootul de rollback ajunge la M și confirmă slotul stabil | commit care curăță `state`; `last_good_slot` = slotul stabil |
+| T8 | CANDIDATE_TRYING | ROLLBACK | boot următor fără confirmare potrivită și `attempts_used = 3` | W5: intrare candidat `EMPTY`, `candidate_slot = 0xFF`, `attempts_used = 0`, `state = ROLLBACK`, **`boot_nonce` nou** pentru bootul de rollback (nu 0: acel boot trebuie să poată confirma slotul stabil, T9), `default_slot` neschimbat |
+| T9 | ROLLBACK | STABLE | bootul de rollback ajunge la M și confirmă slotul stabil (cele opt teste din `boot-confirm-v1.md` §4) | commit care curăță `state`, `last_good_slot` = slotul stabil, `boot_nonce = 0`, `pending_floor = security_version` dacă e peste floor, apoi W7/W8 |
 | T10 | ROLLBACK | ROLLBACK | bootul de rollback nu confirmă | rămâne; se numără separat (§6.4) |
 | T11 | CANDIDATE_READY | STABLE | candidatul nu trece verificarea la boot (digest, manifest, slot) | W5 cu `attempts_used = 0`: candidatul devine `EMPTY`, `E_AB_SLOT_INVALID` |
 | T12 | STABLE | RECOVERY | niciun slot nu bootează; floor blochează toate sloturile; `E_AB_CORRUPT`; `E_AB_VERSION`; `E_AB_SEQ` | `flags bit0` |
 | T13 | orice | RECOVERY | oricare refuz din §9 care nu are tranziție proprie | `flags bit0` |
 | T14 | RECOVERY | STABLE | operatorul alege reinițializarea, un slot trece verificarea | W8: bootstrap cu `epoch + 1` |
 | T15 | RECOVERY | FACTORY | reset de fabrică cerut explicit din recovery | W8: fișier zero-uit, apoi bootstrap |
-| T16 | STABLE | STABLE | boot normal fără candidat, confirmat | doar `boot_nonce` nou și curățat; floor neschimbat dacă `pending_floor = 0` |
+| T16 | STABLE | STABLE | boot normal fără candidat | **W9**: `seq + 1` și **`boot_nonce` nou la fiecare handoff — niciodată 0 cât timp există un handoff necontabilizat**; bitul 63 = „pornirea precedentă nu a confirmat"; restul neschimbat; floor neschimbat dacă `pending_floor = 0` |
 
 **Tranziții ilegale, refuzate cu `E_AB_STATE` și raportate, nu „reparate":** STABLE → CANDIDATE_CONFIRMED (confirmare fără candidat); CANDIDATE_CONFIRMED → CANDIDATE_TRYING (reproducerea unei confirmări deja consumate); ROLLBACK → CANDIDATE_TRYING; orice → FACTORY fără T15; `attempts_used` > 3; `candidate_slot = default_slot`.
 
@@ -194,26 +194,33 @@ Doar la: instalarea unui candidat nou (T3, `slot_generation` nou), promovare (T6
 Felia 2 scrie `\ARGUS\CONFIRM` **înainte de handoff**, deci dovada este „loaderul a ajuns la handoff", nu „kernelul a pornit". Un kernel care moare imediat după `ExitBootServices` produce exact aceeași dovadă ca unul care rulează — și ridică floor-ul. În felia 3 acel fișier **încetează să mai fie confirmare**: rolul lui de bookkeeping de încercare este preluat de `attempts_used` + `boot_nonce` din AB.META, iar confirmarea propriu-zisă este scrisă de kernel.
 
 ### 7.2 Canalul `[ALES]`
-Variabila UEFI `ArgusBootConfirm`, GUID `{6f1d2a4c-9b3e-4f7a-8c21-0d5e7b9a4c11}`, atribute `NV | BS | RT`, 80 B. Kernelul o scrie prin `RuntimeServices->SetVariable` folosind pointerul la tabela de runtime primit în BootInfo — `SetVariable` rămâne apelabilă după `ExitBootServices`, deci nu este nevoie de driver de stocare în kernel. Canalul pe disc (jurnal brut rezervat) este alternativa din Faza III, când kernelul are propriul strat de bloc; atunci confirmarea se mută acolo și variabila devine doar oglindă.
+Variabila UEFI `ArgusBootConfirm`, GUID `{6f1d2a4c-9b3e-4f7a-8c21-0d5e7b9a4c11}`, atribute `NV | BS | RT`, **96 B, format v3**. Kernelul o scrie prin `RuntimeServices->SetVariable` folosind pointerul la tabela de runtime primit în BootInfo — `SetVariable` rămâne apelabilă după `ExitBootServices`, deci nu este nevoie de driver de stocare în kernel. **Scriitorul este numai kernelul; loaderul doar citește** — singura excepție în tot depozitul este sonda de instalare din felia 3b (`E_AB_NO_CONFIRM_CHANNEL`), care nu e pe calea de boot. Canalul pe disc (jurnal brut rezervat) este alternativa din Faza III, când kernelul are propriul strat de bloc; atunci confirmarea se mută acolo și variabila devine doar oglindă.
 
-### 7.3 Conținutul (80 B, LE)
+Definiția completă — format, motivul fiecărui câmp, regulile de citire, cele opt teste de potrivire și ordinea scrierii — este `boot-confirm-v1.md`. Secțiunea de față o rezumă; dacă cele două se contrazic, `boot-confirm-v1.md` câștigă.
+
+### 7.3 Conținutul (96 B, LE, format v3)
 
 | Off | Mărime | Câmp |
 |---|---|---|
-| 0x00 | 8 | `magic` = `"ARGCONF2"` (v2, distinct de markerul de fișier v1) |
+| 0x00 | 8 | `magic` = `"ARGCONF3"` (v3; distinct de `ARGCONF1`, markerul de fișier retras, și de `ARGCONF2`, schița de 80 B retrasă) |
 | 0x08 | 2 | `fmt` = 1 |
 | 0x0A | 2 | `pad` = 0 |
 | 0x0C | 1 | `slot` |
-| 0x0D | 3 | `pad` = 0 |
+| 0x0D | 1 | `milestone` = 1 (M1) |
+| 0x0E | 2 | `pad` = 0 |
 | 0x10 | 8 | `boot_nonce` — exact cel din AB.META la handoff |
 | 0x18 | 8 | `ab_seq` — `seq`-ul AB.META la handoff |
-| 0x20 | 8 | `security_version` al slotului confirmat |
-| 0x28 | 32 | `kernel_digest` — SHA-256 recalculat de kernel peste propria imagine |
-| 0x48 | 4 | `crc32` peste `[0x00,0x48)` |
-| 0x4C | 4 | `pad` = 0 |
+| 0x20 | 8 | `ab_epoch` — `epoch`-ul AB.META la handoff; fără el, o confirmare din viața anterioară a mașinii supraviețuiește unui T14/T15 |
+| 0x28 | 8 | `security_version` al slotului confirmat |
+| 0x30 | 8 | `slot_generation` al slotului confirmat — leagă de *imagine*, nu doar de versiune |
+| 0x38 | 32 | `kernel_digest` — valoarea **semnată** din manifest, ecou al ei, nu recalculată de kernel |
+| 0x58 | 4 | `crc32` peste `[0x00,0x58)` |
+| 0x5C | 4 | `pad` = 0 |
+
+**`kernel_digest` și `image_sha256` sunt două câmpuri diferite, iar schița de 80 B le confunda.** `kernel_digest` este câmpul semnat din `ARGUS.MF`: SHA-256 al fișierului ELF. Kernelul **nu vede niciodată fișierul ELF** — primește segmentele deja copiate în RAM — deci nu-l poate recalcula; îl ecouă, iar loaderul îl compară cu manifestul. Ce **poate** recalcula kernelul este SHA-256 peste octeții din `BootInfo.segments` (în ordinea program headers, `filesz` octeți fiecare); loaderul îl calculează separat, **după copiere**, peste aceiași octeți, și îl pune în `BootInfo.confirm.image_sha256` (ABI 2). Egalitatea celor două este singura dovadă că în RAM rulează imaginea pe care loaderul a verificat-o. Formularea „`kernel_digest` recalculat de kernel peste propria imagine" **nu este implementabilă și se retrage**.
 
 ### 7.4 Momentul M `[ALES]`
-Kernelul scrie confirmarea **numai după** toate patru: (1) și-a recalculat digestul propriei imagini și îl potrivește cu cel din BootInfo; (2) a consumat harta de memorie din BootInfo și a marcat imaginea și BootInfo ca rezervate; (3) rulează primul thread de kernel pe scheduler; (4) a emis linia `[ARGUS-KERNEL] stage=ready milestone=M1`. Faza IV mută M mai târziu, la „serviciul de init raportează sesiunea pornită"; până atunci, ce dovedește confirmarea este **că kernelul a atins M1**, nu că sistemul este utilizabil. Nu se pretinde altceva.
+Kernelul scrie confirmarea **numai după** toate trei, în ordinea asta: (1) a validat `BootInfo` (magic, ABI, `abi_size`, checksum, flaguri cunoscute) și și-a recalculat digestul peste segmente, potrivindu-l cu `BootInfo.confirm.image_sha256`; (2) și-a reconstruit propria listă de rezervări din `loader_reserved` + intervalul `[kernel_phys_start, +kernel_phys_len)` + intervalul `BootInfo` și a tipărit-o (`event=reserved count=N`); (3) a emis linia `[ARGUS-KERNEL] stage=ready milestone=M1 slot=… security_version=… ab_seq=… nonce=0x…`, **înainte** de scriere. **Nu se pretinde scheduler:** în Faza I nu există thread-uri de kernel, deci „rulează primul thread" nu poate fi o condiție a confirmării și nu se scrie nicăieri că ar exista. M1 dovedește „kernelul a pornit, a validat handoff-ul și și-a dovedit propria imagine", nu „sistemul este utilizabil". Faza II mută M la M2 (scheduler prezent) și mută `REQUIRED_MILESTONE` din loader în același commit; Faza IV îl mută la „serviciul de init raportează sesiunea pornită". Detalii și ordinea exactă a scrierii: `boot-confirm-v1.md` §3.
 
 ### 7.5 De ce un kernel mort după handoff nu poate satisface protocolul
 Trei motive, fiecare suficient:
@@ -231,9 +238,9 @@ Un kernel care atinge M1 și apoi se blochează a confirmat corect: promovarea s
 
 Sunt opuse și nu împart niciodată stare. Regula, în două direcții:
 
-**Direcția 1 — disponibilitatea nu coboară sub floor.** Un slot poate fi selectat, fie ca implicit, fie ca țintă de rollback, numai dacă `security_version(slot) >= floor`. Dacă ținta de disponibilitate este sub floor, rollback-ul este **refuzat** și sistemul intră în RECOVERY cu `E_AB_ROLLBACK_BLOCKED`. Aici nu există negociere și nu există „o singură dată".
+**Direcția 1 — disponibilitatea nu coboară sub floor.** Un slot poate fi selectat, fie ca implicit, fie ca țintă de rollback, numai dacă `security_version(slot) >= floor`. Dacă ținta de disponibilitate este sub floor, rollback-ul este **refuzat** și sistemul intră în RECOVERY cu `E_AB_ROLLBACK_BLOCKED`. **Retragere parțială (decizia proprietarului, 2026-12-06):** formularea „aici nu există negociere și nu există «o singură dată»" se retrage. Există **exact o excepție numită**: autorizarea de downgrade semnată cu K1, legată de `slot_generation`, de `security_version`-ul țintă și de un nonce consumat o singură dată, jurnalizată pe serial la fiecare folosire. Nu există comutator de configurare, nu există „mod dezvoltator", nu există o a doua excepție. Vezi `spec/DECISION-anti-rollback-escape.md` și `boot-trust-model-v1.md` §4.
 
-**Direcția 2 — floor-ul nu urcă pe o promisiune.** Floor-ul urcă numai după o confirmare scrisă de kernel pentru slotul care poartă acel `security_version` (T5→T6→W7). Nu urcă la instalare, nu urcă la handoff, nu urcă pe baza unei intenții.
+**Direcția 2 — floor-ul nu urcă pe o promisiune, și aceasta este singura cale de ridicare.** Floor-ul urcă numai după o confirmare scrisă de kernel pentru slotul care poartă acel `security_version` (T5→T6→W7). Nu urcă la instalare, nu urcă la handoff, nu urcă pe baza unei intenții. Markerul pre-handoff `\ARGUS\CONFIRM` — scris de loader **înainte** de handoff, din care `security.rs:681-709` ridica azi floor-ul și pe care `security.rs:612-613` îl aduna la floor-ul efectiv — **se retrage din calea de boot, în cod, nu doar în text**: fișierul încetează să mai fie citit ca sursă de ridicare și ca termen al lui `effective`, iar `pending_floor` din AB.META rămâne singurul jurnal al unei versiuni confirmate. Cât timp markerul există în cod, „floor-ul urcă numai pe confirmare" este o afirmație pe care codul o contrazice. Detalii, ordinea W6→W7→W8 și testele: `boot-confirm-v1.md` §5 și §7.
 
 **Cine câștigă:** floor-ul, întotdeauna, când cele două se contrazic. Disponibilitatea câștigă numai în interiorul floor-ului. Consecința acceptată explicit, moștenită din `boot-trust-model-v1.md` §4: între instalare și prima confirmare, un atacator cu acces la disc poate restaura versiunea imediat anterioară; fereastra este de un boot și este prețul plătit pentru a nu ridica floor-ul pe o imagine care nu a pornit niciodată.
 
@@ -248,7 +255,7 @@ Sunt opuse și nu împart niciodată stare. Regula, în două direcții:
 | Fișier absent | niciun `magic` | bootstrap dacă un slot verifică, altfel recovery | `E_AB_ABSENT` | FACTORY→STABLE / RECOVERY |
 | Versiune de format necunoscută | `fmt_version` | refuz, fără degradare la o versiune veche | `E_AB_VERSION` | RECOVERY |
 | `seq`/`epoch` imposibil | comparație între copii | refuz; un commit corect nu produce egalitate | `E_AB_SEQ` | RECOVERY |
-| Ambele sloturi invalide | verificare per slot: manifest semnat, digest, `security_version ≥ floor` | niciun slot nu bootează; recovery; se încearcă `\ARGUS\RECOVERY\` semnat cu K5, `security_version = 0` (trust model §4) | `E_AB_NO_BOOTABLE_SLOT` | RECOVERY |
+| Ambele sloturi invalide | verificare per slot: manifest semnat, digest, `security_version ≥ floor` | niciun slot nu bootează; recovery; se încearcă `\ARGUS\RECOVERY\` semnat cu K5, `security_version = 0` (trust model §4); dacă K5 a fost ștearsă la înrolare, singura ieșire rămasă este autorizarea K1 de downgrade (§8, direcția 1) | `E_AB_NO_BOOTABLE_SLOT` | RECOVERY |
 | Candidatul nu confirmă niciodată | lipsa confirmării potrivite, `attempts_used` | T7 de două ori, apoi T8; revine pe `default_slot` | — (`event=exhausted`) | ROLLBACK→STABLE |
 | Candidat invalid la boot | digest/manifest/slot | nu se consumă încercări: se elimină imediat | `E_AB_SLOT_INVALID` | STABLE |
 | NVRAM indisponibil la instalare | sondă `SetVariable` pe o variabilă de probă, înainte de W1 | instalarea este **refuzată**: nu se începe un update care nu poate fi confirmat niciodată | `E_AB_NO_CONFIRM_CHANNEL` | STABLE, neatinsă |

@@ -11,7 +11,7 @@ Order: silicon → firmware ROM → DXE → BDS → `BOOTX64.EFI` → manifest/c
 | L2 | `BOOTX64.EFI` | firmware against `db` — only if Secure Boot is on | verified, but by firmware we cannot audit |
 | L3 | Boot manifest + boot config | loader (`argus-boot-security`) | **verified by us** |
 | L4 | Kernel ELF, initrd | loader, via digest inside the signed manifest | **verified by us** |
-| L5 | A/B metadata | loader: CRC32 + keyed MAC with a TPM-sealed key | integrity yes, authenticity partial |
+| L5 | A/B metadata | loader: CRC32 only in Phase I | **integrity against corruption only** — no authenticity; the keyed MAC (K4, TPM-sealed) is Phase V and is not in the tree |
 | L6 | BootInfo → kernel | nothing | **unauthenticated** — checksum catches corruption, not an adversary |
 | L7 | Kernel entry → runtime | nothing (no DRTM in Phase I) | **cannot verify** on current hardware |
 
@@ -20,7 +20,7 @@ Order: silicon → firmware ROM → DXE → BDS → `BOOTX64.EFI` → manifest/c
 - *Secure Boot off*: **there is no root.** Anyone with raw disk access replaces `BOOTX64.EFI`. No boot-integrity claim may be made in this configuration.
 - *TPM measured boot*: root = PCR[0] plus stored expected values. It **detects**, does not prevent; with no policy consumer in Phase I it protects nothing yet.
 
-**L1 is a trust-root fact, not a bug.** On this OVMF the loader gets no `SimpleFileSystem` and no `BlockIo`, so every byte it reads arrives through a firmware driver it cannot obtain, verify or re-bind. Because L3/L4 signatures cover every byte the loader consumes, a hostile storage driver cannot substitute a kernel or manifest without the signing key — it can only deny service or serve a **valid but old** artifact. That is why anti-replay (§3) and the floor (§4) are load-bearing. Two residual holes: FAT metadata is unsigned (parsers must be length-hardened, never trust a size field before bounds-checking); the memory map handed to the loader is unverified, so the kernel **must** mark its own image and BootInfo reserved unconditionally instead of trusting `EfiConventionalMemory` claims.
+**L1 is a trust-root fact, not a bug.** The loader obtains `SimpleFileSystem` and reads the ESP through it, but the storage driver underneath is a DXE driver it cannot obtain, verify or re-bind, so every byte it reads still arrives through firmware it cannot audit. Because L3/L4 signatures cover every byte the loader consumes, a hostile storage driver cannot substitute a kernel or manifest without the signing key — it can only deny service or serve a **valid but old** artifact. That is why anti-replay (§3) and the floor (§4) are load-bearing. Two residual holes: FAT metadata is unsigned (parsers must be length-hardened, never trust a size field before bounds-checking); the memory map handed to the loader is unverified, so the kernel **must** mark its own image and BootInfo reserved unconditionally instead of trusting `EfiConventionalMemory` claims.
 
 **L6/L7.** BootInfo is not authenticated: a kernel that trusts it trusts the loader absolutely. Only a DRTM (TXT/SEV-SNP) changes this; out of Phase I.
 
@@ -33,7 +33,7 @@ One rule: **the manifest is the only authoritative signature.** Per-artifact sig
 | Kernel ELF | optional detached; authoritative via manifest digest | K2 | whole file, length-prefixed | missing → OK if manifest digest matches; wrong → `E_SIG_INVALID`; revoked → `E_KEY_REVOKED` |
 | Boot config | hash-only | — | `config_digest` in manifest | mismatch → `E_CONFIG_DIGEST`, boot stops, recovery offered |
 | Boot manifest | **yes** | K3 | §3 fields incl. config + kernel digests, slot, versions | missing → `E_MANIFEST_ABSENT`; wrong → `E_SIG_INVALID`; revoked → `E_KEY_REVOKED` |
-| A/B metadata | hash + MAC only | K4, sealed in TPM NV | mutable fields | CRC fail → other copy; both fail → last-good slot from signed record |
+| A/B metadata | **no** — CRC32 only in Phase I | — (K4 reserved, TPM-sealed, Phase V) | — | CRC fail → the other copy is used; both copies invalid → `E_AB_CORRUPT` → recovery, never a guessed record. Anyone who can write the ESP can rewrite it: the consequence is denial of service or promotion of a candidate that already passes signature + digest + floor, never an unverified image and never a drop below the floor |
 
 **No time-based expiry on the manifest [decizie propusă]** — the loader cannot trust the RTC (unset on a fresh machine, settable pre-boot), so `not_after` would be a bypass. Key ageing is handled by the version floor.
 
@@ -49,7 +49,7 @@ Fields: `magic "ARGUSMF\0"`, `fmt_version u32`, `flags u32`, `manifest_version u
 ## 4. Anti-rollback vs rollback de disponibilitate
 Opposites; never share state.
 
-**Protecție anti-rollback (securitate).** One monotonically increasing number: `security_version_floor`. Location: TPM NV index (authoritative) + firmware variable `ArgusSecFloor` (mirror, reporting only — a firmware variable can be restored from a flash dump). Rule: **the floor rises only after the new slot has booted and confirmed once**, not at install. Power loss mid-write: TPM NV writes are atomic per index. Cost of the rule: between install and first confirmation, an attacker with disk access can restore the immediately previous version. Accepted, because "raise before activation" produces exactly the false-safety failure.
+**Protecție anti-rollback (securitate).** One monotonically increasing number: `security_version_floor`. **Location in Phase I: the file `\ARGUS\FLOOR` on the ESP (`security.rs:81`), two copies with CRC32** — protection against corruption, not against forgery: anyone with disk access can lower it, and no claim to the contrary is made. The authoritative home, a TPM NV index, is **Phase V** and does not exist in the tree; a firmware variable mirror is not used either, because a firmware variable can be restored from a flash dump exactly as a file can. Rule: **the floor rises only after the new slot has booted and confirmed once, through a record written by the kernel** — never at install, never at handoff, never on the loader's own pre-handoff marker (`boot-ab-v1.md` §8, direction 2; `boot-confirm-v1.md` §5). Power loss mid-write in Phase I: the second copy survives and `pending_floor` in `AB.META` makes the raise recoverable; per-index atomicity is a TPM property and arrives with Phase V. Cost of the rule: between install and first confirmation, an attacker with disk access can restore the immediately previous version. Accepted, because "raise before activation" produces exactly the false-safety failure.
 
 **Rollback de disponibilitate.** Keeps `tries_remaining`, `confirmed`, `last_good_slot`, `slot_generation`, `epoch` in two copies of `\ARGUS\AB.META` 4096 B apart, each with sequence number + CRC32; write B then A, read the valid copy with the highest sequence. Torn write → CRC fails → other copy used.
 
@@ -57,10 +57,19 @@ Opposites; never share state.
 
 **Text utilizator.** Disponibilitate: „Pornirea nu a fost confirmată. Se revine la versiunea anterioară (slot A, versiunea X). Datele nu sunt afectate." Securitate: „Imaginea instalată este mai veche decât versiunea minimă de securitate. Pornirea este blocată."
 
-**False-safety failure — the answer.** floor = 11, both slots < 11. The rule that makes it impossible by construction: **the floor does not apply to the recovery image.** `\ARGUS\RECOVERY\` is signed with K5 and carries `security_version = 0`; the boot manager selects it automatically when no slot passes floor or tries. Recovery offers (a) restore to an image ≥ floor if one exists on media; (b) **floor reset** via an `op=SET_FLOOR` manifest signed with K5, permitted only with physical presence. Honest limit: if K5 is also lost, the device is not recoverable without out-of-band intervention. We do not promise "impossible to brick".
+**False-safety failure — the answer.** floor = 11, both slots < 11. The rule that makes it impossible by construction: **the floor does not apply to the recovery image.** `\ARGUS\RECOVERY\` is signed with K5 and carries `security_version = 0`; the boot manager selects it automatically when no slot passes floor or tries. Recovery offers (a) restore to an image ≥ floor if one exists on media; (b) **floor reset** via an `op=SET_FLOOR` manifest signed with K5. Honest limit: if K5 is also lost, the device is not recoverable through K5 — the K1 authorisation below is then the only way out.
+
+**Physical presence — reformulated honestly (2026-12-06).** The earlier wording "permitted only with physical presence" was too strong for Phase I. ARGUS cannot implement real physical presence on a generic PC: there is no hardware presence signal to read. What `op=SET_FLOOR` requires is a prompt on screen, which means exactly "a person at the console" — nothing more, and it is documented as such. It is a guard against an accidental floor reset, not a security boundary against someone who is already at the machine with disk access. Real presence stays out of Phase I; if it is ever claimed, it needs hardware that proves it.
+
+**Owner decision, 2026-12-06 — two ways out, not one** (`spec/DECISION-anti-rollback-escape.md`):
+
+1. **K5 recovery stays the normal path** — the paragraph above, unchanged.
+2. **A K1-signed downgrade authorisation is the safety net**, for the configuration where K5 was deleted at enrolment (option C above, which is the default on the owner's own machine). Without it, "the owner deleted K5" becomes "the owner's machine is no longer recoverable". K1 does not weaken the model: K1 is the `db` key that signs `BOOTX64.EFI`, so whoever holds K1 can already replace the loader and ignore the floor entirely. Authorising downgrades with K1 gives an attacker nothing they do not already have.
+3. **Mandatory constraints on that authorisation.** It is bound to three values: `slot_generation`, the target `security_version`, and a **single-use nonce** consumed on first use. Without them it is a permanent token, copyable to any machine — one leak lowers the floor forever, everywhere. There is no machine binding (per §3), so the single-use nonce is not optional. Verification reuses the existing RSA-2048 PKCS#1 v1.5 / SHA-256 verifier; **the loader does not have K1's public key compiled today**, so this adds a second verification path in `no_std` code and a new artifact type. Every use is logged on serial: key, target `security_version`, nonce, slot.
+4. **What neither path is.** Neither is a guarantee against an attacker with physical access to the disk in Phase I; the file floor falls to them regardless. They are a guarantee against an accidental or naive downgrade, and a recovery route for the owner. The real security gain comes in Phase V, when the floor moves into TPM NV.
 
 ## 5. Gestionarea cheilor — decizie pentru proprietar
-Keys: K1 `db`, K2 kernel, K3 manifest, K4 A/B MAC (sealed in TPM), K5 recovery. Absolute rule: **private keys never touch the ARGUS machine**; signing happens on an offline host, the loader sees public keys only.
+Keys: K1 `db`, K2 kernel, K3 manifest, K4 A/B MAC (sealed in TPM — **reserved, Phase V; no MAC exists in Phase I**), K5 recovery. Absolute rule: **private keys never touch the ARGUS machine**; signing happens on an offline host, the loader sees public keys only.
 
 | Option | Real cost |
 |---|---|
@@ -84,11 +93,14 @@ Keys: K1 `db`, K2 kernel, K3 manifest, K4 A/B MAC (sealed in TPM), K5 recovery. 
 | Anti-replay | logic yes, floor in a file | **floor storage in TPM NV and its atomicity** |
 | Availability rollback, torn write, both copies corrupt | yes (`system_reset` at a marker) | — |
 | Try exhaustion, unconfirmed slot | yes | — |
-| Recovery + floor reset | yes, with a test K5 | real physical presence |
-| Measured boot (PCR[4]), sealing, A/B MAC | `swtpm`: code only | **yes** — firmware-performed measurement |
+| Recovery + floor reset (K5) | yes, with a test K5 | nothing real to test — see below |
+| K1-signed downgrade authorisation | logic yes, with a test K1 — **no code yet** | real `db` behaviour of a real firmware |
+| Measured boot (PCR[4]), sealing, A/B MAC (K4) | nothing in the tree — Phase V | **yes** — firmware-performed measurement |
 | Silicon root (Boot Guard/PSB) | no | never, by anyone outside the vendor |
 | Real power loss on TPM NV | no | yes, power-cut rig |
 
-**Current blocker to report:** no test in this table can run until the loader reaches `elf-validate` — on this OVMF it has no read access to the volume. Slice 2 is written against a foundation that does not yet boot the kernel.
+**The old blocker is gone — state, not a promise (2026-12-06).** This section used to say that no test here could run until the loader reached `elf-validate`, because on this OVMF it had no read access to the volume. That is no longer true and is retracted: the loader gets `SimpleFileSystem` on this firmware and reads and writes the ESP — `\ARGUS\AB.META`, `\ARGUS\FLOOR` and `\ARGUS\CONFIRM` are read on every boot, and the boot suites run in QEMU, plain and with Secure Boot, with committed serial logs. What is **still** not testable, and is therefore not claimed: TPM NV storage and its atomicity (no code, Phase V), the A/B MAC (no code), the K1 downgrade authorisation (no code), and real physical presence (there is no hardware presence signal on a generic PC, in QEMU or on the owner's laptop).
+
+**Gate limit (owner decision, 2026-12-06 — `DECISION-phase-i-gate.md`):** QEMU/OVMF is not real firmware. What passes in QEMU is reported as „dovedit în QEMU", never as „merge pe PC-ul proprietarului"; memory map, GOP mapping, DXE driver order and `ExitBootServices` behaviour differ on real hardware, and the hardware test is deferred to the final phase.
 
 **Reporting rule:** any mechanism proven only with `swtpm` or a software shim is reported as „implementat, netestat pe hardware" — never „validat", per §13 of the contract.
