@@ -476,10 +476,17 @@ pub fn read_two(copy_a: &[u8], copy_b: &[u8]) -> Result<ReadResult, ReadError> {
         let mb = b.unwrap();
         if ma.order() == mb.order() {
             // §2.4.5: a correct commit always increments `seq`, so equality is
-            // impossible from a correct writer.
-            return Err(ReadError::Seq);
-        }
-        if ma.order() > mb.order() {
+            // impossible from a correct *commit*. The bootstrap of §4.5 is the
+            // one writer that does produce it: it writes the same record to
+            // both copies. That state has to be readable on the next boot, so
+            // byte-identical copies are accepted (copy A is reported); two
+            // different records at the same `(epoch, seq)` are still refused.
+            if copy_a == copy_b {
+                (ma, CopyId::A, None)
+            } else {
+                return Err(ReadError::Seq);
+            }
+        } else if ma.order() > mb.order() {
             (ma, CopyId::A, None)
         } else {
             (mb, CopyId::B, None)
@@ -758,9 +765,25 @@ mod tests {
     }
 
     #[test]
-    fn equal_seq_is_impossible() {
+    fn identical_copies_are_the_bootstrap_state() {
+        // §4.5 leaves exactly this on the medium: the same record in both
+        // copies. It must be readable on the next boot.
         let m = stable_record();
-        assert_eq!(read_two(&encode(&m), &encode(&m)), Err(ReadError::Seq));
+        let r = read_two(&encode(&m), &encode(&m)).expect("bootstrap state is readable");
+        assert_eq!(r.copy, CopyId::A);
+        assert_eq!(r.meta, m);
+        assert_eq!(r.other, None);
+    }
+
+    #[test]
+    fn equal_seq_with_different_records_is_impossible() {
+        let m = stable_record();
+        let mut other = m;
+        other.boot_nonce = 9;
+        assert_eq!(
+            read_two(&encode(&m), &encode(&other)),
+            Err(ReadError::Seq)
+        );
     }
 
     #[test]

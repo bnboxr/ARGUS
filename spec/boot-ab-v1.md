@@ -80,7 +80,7 @@ Little-endian. Toate câmpurile la offset față de începutul copiei (0 sau 409
 2. Zero copii valide **și** nicio copie cu `magic` → `E_AB_ABSENT` (stare FACTORY, nu corupere).
 3. Zero copii valide **dar** cel puțin o copie cu `magic` → `E_AB_CORRUPT`. Nu se bootează pe metadate ghicite: o valoare necunoscută a `attempts_used` ar fi fie un candidat veșnic, fie un rollback prematur. Se intră în RECOVERY.
 4. O copie validă, alta nu → se folosește cea validă, se raportează copia ruptă, **nu** se rescrie nimic în timpul citirii.
-5. Ambele valide → câștigă `(epoch, seq)` mai mare. `epoch` egal și `seq` egal la ambele copii → `E_AB_SEQ` (nu poate apărea dintr-un commit corect, care incrementează mereu).
+5. Ambele valide → câștigă `(epoch, seq)` mai mare. `epoch` egal și `seq` egal la ambele copii → `E_AB_SEQ` (nu poate apărea dintr-un commit corect, care incrementează mereu), cu o singură excepție: dacă cele două copii sunt identice octet cu octet — starea pe care o lasă bootstrap-ul (§4.5), care scrie același record în ambele — se acceptă și se raportează copia A. Doi scriitori corecți nu produc `seq` egal cu conținut diferit.
 6. `fmt_version` necunoscut la ambele → `E_AB_VERSION`, RECOVERY. Nu se degradează la o versiune veche.
 7. Verificări de consistență, oricare eșuată → `E_AB_CORRUPT`: `candidate_slot` ≠ 0xFF și `state` ∉ {2,3,4}; `state` = 2/3/4 și `candidate_slot` = 0xFF; `candidate_slot` = `default_slot`; `attempts_used` > 3; intrarea `candidate_slot` are `state` ≠ 2; `default_slot` are `state` ≠ 1.
 

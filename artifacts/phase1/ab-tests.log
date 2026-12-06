@@ -1,0 +1,72 @@
+[ab] AB.META format and read rules (T01-T08)
+
+-- t01 --
+PASS T01: exit status 0
+PASS T01 reached handoff: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS T01 seq=1 as written: found "[ARGUS-AB] stage=meta event=loaded seq=1"
+PASS T01 read from copy A: found "copy=A"
+PASS T01 state=STABLE: found "state=STABLE"
+      evidence (T01):
+        [ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
+        [ARGUS-AB] stage=meta event=both_copies_valid copy=A detail="both copies valid, newest (epoch,seq) wins"
+        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
+
+-- t02 --
+PASS T02: exit status 0
+PASS T02 reached handoff: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS T02 torn copy B reported: found "[ARGUS-AB] stage=meta event=copy_torn copy=B"
+PASS T02 used copy A: found "detail="using copy A seq=7"
+      evidence (T02):
+        [ARGUS-LOADER] stage=volume event=loaded_image base=0x58a3000 size=0x88f000 device_handle=0x684f398
+        [ARGUS-AB] stage=meta event=loaded seq=7 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
+        [ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=7 attempts_used=0" reason=crc fail
+        [ARGUS-LOADER] stage=initrd event=loaded path=\INITRD.BIN phys=0x6a4d000 len=0x1000 pages=1
+
+-- t03 --
+PASS T03: exit status 1 (non-zero, as required)
+PASS T03 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+PASS T03 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+PASS T03 names both copies: found "copy A crc fail, copy B crc fail"
+      evidence (T03):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A crc fail, copy B crc fail" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+-- t04 --
+PASS T04: exit status 0
+PASS T04 reached handoff: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS T04 reported absent: found "[ARGUS-AB] stage=meta event=absent"
+PASS T04 bootstrapped: found "[ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap"
+PASS T04 wrote both copies: found "[ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2"
+      evidence (T04):
+        [ARGUS-AB] stage=meta event=absent path=\ARGUS\AB.META detail="cannot read the metadata file" reason=not_found code=E_AB_ABSENT
+        [ARGUS-AB] stage=meta event=bootstrap_pending slot=A detail="no AB.META; this slot becomes STABLE if it verifies"
+        [ARGUS-AB] stage=bootstrap event=begin seq=1 state=STABLE slot=A bytes=8192
+        [ARGUS-AB] stage=bootstrap event=copy_written copy=A seq=1 offset=0x0 verified=1
+        [ARGUS-AB] stage=bootstrap event=copy_written copy=B seq=1 offset=0x1000 verified=1
+        [ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2 state=STABLE default=A
+        [ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap slot=A seq=1
+
+-- t05 --
+PASS T05: exit status 1 (non-zero, as required)
+PASS T05 code E_AB_VERSION: found "code=E_AB_VERSION"
+PASS T05 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+PASS T05 said which field: found "fmt_version"
+      evidence (T05):
+        [ARGUS-AB] stage=meta event=version detail="both copies carry an unsupported fmt_version" code=E_AB_VERSION path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_VERSION
+
+-- t06 --
+PASS T06: exit status 1 (non-zero, as required)
+PASS T06 code E_AB_SEQ: found "code=E_AB_SEQ"
+PASS T06 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T06):
+        [ARGUS-AB] stage=meta event=seq_equal detail="both copies valid with the same (epoch, seq)" code=E_AB_SEQ path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_SEQ
+
+-- t07 --
+PASS T07: exit status 1 (non-zero, as required)
+PASS T07 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+PASS T07 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T07):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT

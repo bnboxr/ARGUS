@@ -31,7 +31,7 @@ prepare() {
     img="$(new_image "$dir")"
     printf 'log\n' > "$dir/bootmenu.cfg"
     put_file "$img" "$dir/bootmenu.cfg" ::/ARGUS/BOOTMENU.CFG
-    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/AB.META 2>/dev/null || true
+    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/AB.META </dev/null 2>/dev/null || true
     printf '%s\n' "$img"
 }
 

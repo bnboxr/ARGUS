@@ -57,8 +57,8 @@ fresh() { # <dir> [--hook]
     img="$(new_image "$dir")"
     printf 'log\n' > "$dir/bootmenu.cfg"
     put_file "$img" "$dir/bootmenu.cfg" ::/ARGUS/BOOTMENU.CFG
-    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/AB.META 2>/dev/null || true
-    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/ABTEST.CFG 2>/dev/null || true
+    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/AB.META </dev/null 2>/dev/null || true
+    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/ABTEST.CFG </dev/null 2>/dev/null || true
     if [ "${2:-}" = "--hook" ]; then
         put_file "$img" "$HOOK" ::/EFI/BOOT/BOOTX64.EFI
     fi
@@ -84,7 +84,7 @@ cut() {
 next_boot() {
     local dir="$1" name="$2" img="$1/dist/argus-disk.img"
     if [ "${KEEP_ABTEST:-0}" != "1" ]; then
-        MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/ABTEST.CFG 2>/dev/null || true
+        MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/ABTEST.CFG </dev/null 2>/dev/null || true
     fi
     RC="$(boot "$dir" "$name")"
     LOG="$dir/$name.log"
