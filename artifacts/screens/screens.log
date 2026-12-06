@@ -1,0 +1,30 @@
+[1m[screens][0m booting boot-default (waiting for "stage=halt event=boot_proven")
+[1;32mPASS[0m boot-1920x1080.png is 1920x1080, the mode the loader reported (stride 1920)
+[1;32mPASS[0m IHDR bytes in boot-1920x1080.png read back as 1920x1080
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
+        [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
+        [ARGUS-KERNEL] stage=screen result=READY width=1920 height=1080 stride=1920
+[1m[screens][0m booting boot-low (waiting for "stage=halt event=boot_proven")
+[1;32mPASS[0m boot-640x480.png is 640x480, the mode the loader reported (stride 640)
+[1;32mPASS[0m IHDR bytes in boot-640x480.png read back as 640x480
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=screen-cfg event=present path=\ARGUS\SCREEN.CFG bytes=8 requested=640x480
+        [ARGUS-LOADER] stage=gop event=hint source=esp_file path=\ARGUS\SCREEN.CFG requested=640x480
+        [ARGUS-LOADER] stage=gop event=selected mode=1 base=0x80000000 resolution=640x480 stride=640 format=BGRx8 bytes_per_row=2560 size=0x12c000
+[1m[screens][0m booting refusal-missing-manifest (waiting for "code=E_MANIFEST_ABSENT")
+[1;32mPASS[0m refusal-missing-manifest-1920x1080.png is 1920x1080, the mode the loader reported (stride 1920)
+[1;32mPASS[0m IHDR bytes in refusal-missing-manifest-1920x1080.png read back as 1920x1080
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
+        [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
+
+[1;32m[screens] PASSED[0m — three PNGs in /home/team/shared/argus/artifacts/screens
+      -rw-r--r-- 1 root team 137605 Dec  6 13:01 /home/team/shared/argus/artifacts/screens/boot-1920x1080.png
+      -rw-r--r-- 1 root team   6964 Dec  6 13:01 /home/team/shared/argus/artifacts/screens/boot-640x480.png
+      -rw-r--r-- 1 root team  99281 Dec  6 12:55 /home/team/shared/argus/artifacts/screens/bootmenu-ember-1366x768.png
+      -rw-r--r-- 1 root team 150766 Dec  4 17:16 /home/team/shared/argus/artifacts/screens/bootmenu-ember-1920x1080.png
+      -rw-r--r-- 1 root team  13378 Dec  6 13:01 /home/team/shared/argus/artifacts/screens/refusal-missing-manifest-1920x1080.png

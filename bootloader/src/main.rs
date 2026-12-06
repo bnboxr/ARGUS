@@ -462,52 +462,72 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
 
     match ab::read(bs, volume, &mut ser) {
         ab::MetaRead::Absent => {
-            // T1/T2. No metadata at all: bootstrap from the first slot that is
-            // present. W0 is written below, after that slot has been fully
-            // verified — a bootstrap commit for a slot that does not boot would
-            // be a claim the loader cannot make.
-            let mut found: Option<u8> = None;
-            for candidate in [0u8, 1u8] {
-                if security::read_file(
+            // T1/T2. No metadata at all: bootstrap from the default slot, and
+            // from nothing else. W0 is written below, after that slot has been
+            // fully verified — a bootstrap commit for a slot that does not boot
+            // would be a claim the loader cannot make.
+            //
+            // The slot is chosen by the format, not by what happens to be on
+            // disk: "whichever slot still carries a manifest" is a downgrade
+            // path, not a bootstrap. Delete slot A's manifest and the loader
+            // would quietly hand over slot B — the exact deletion that §2 of
+            // spec/boot-trust-model-v1.md answers with E_MANIFEST_ABSENT. So the
+            // selected slot's manifest is verified below like any other, and a
+            // missing one refuses there with that code.
+            boot_slot = security::BOOT_SLOT;
+            action = AbAction::Bootstrap;
+
+            // Two probes, for the diagnosis only — neither one selects a slot.
+            // They separate "FACTORY with nothing to bootstrap" (T2,
+            // E_AB_ABSENT) from "the selected slot's manifest is gone"
+            // (E_MANIFEST_ABSENT): two different refusals for the person looking
+            // at the screen.
+            let mut present = [false; 2];
+            for (i, candidate) in [security::BOOT_SLOT, 1u8 - security::BOOT_SLOT]
+                .into_iter()
+                .enumerate()
+            {
+                present[i] = security::read_file(
                     bs,
                     volume,
                     security::manifest_path(candidate),
                     64 * 1024,
                 )
-                .is_ok()
-                {
-                    found = Some(candidate);
-                    break;
-                }
+                .is_ok();
+            }
+
+            if !present[0] && !present[1] {
+                // T2: no metadata and no manifest anywhere. There is nothing to
+                // bootstrap, and nothing to fall back to.
                 let _ = writeln!(
                     ser,
-                    "[ARGUS-AB] stage=slot event=absent slot={} path={}",
-                    security::slot_name(candidate),
-                    security::manifest_path(candidate)
+                    "[ARGUS-AB] stage=meta event=no_bootable_slot code=E_AB_ABSENT detail=\"no slot carries a manifest; nothing to bootstrap\""
                 );
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=handoff result=REFUSED reason=no_bootable_slot code=E_AB_ABSENT"
+                );
+                screen::refusal("E_AB_ABSENT");
+                halt();
             }
-            match found {
-                Some(s) => {
-                    boot_slot = s;
-                    action = AbAction::Bootstrap;
-                    let _ = writeln!(
-                        ser,
-                        "[ARGUS-AB] stage=meta event=bootstrap_pending slot={} detail=\"no AB.META; this slot becomes STABLE if it verifies\"",
-                        security::slot_name(s)
-                    );
-                }
-                None => {
-                    let _ = writeln!(
-                        ser,
-                        "[ARGUS-AB] stage=meta event=no_bootable_slot code=E_AB_ABSENT detail=\"no slot carries a manifest; nothing to bootstrap\""
-                    );
-                    let _ = writeln!(
-                        ser,
-                        "[ARGUS-LOADER] stage=handoff result=REFUSED reason=no_bootable_slot code=E_AB_ABSENT"
-                    );
-                    screen::refusal("E_AB_ABSENT");
-                    halt();
-                }
+
+            if !present[0] {
+                // The selected slot has no manifest and the other one does. That
+                // is the downgrade attempt, and the refusal is the answer:
+                // verification below stops on E_MANIFEST_ABSENT for this slot
+                // instead of booting the slot that still has a manifest.
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=slot event=absent slot={} path={} detail=\"the selected slot carries no manifest; the other slot is not a substitute\"",
+                    security::slot_name(security::BOOT_SLOT),
+                    security::manifest_path(security::BOOT_SLOT)
+                );
+            } else {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=meta event=bootstrap_pending slot={} detail=\"no AB.META; this slot becomes STABLE if it verifies\"",
+                    security::slot_name(security::BOOT_SLOT)
+                );
             }
         }
         ab::MetaRead::Refused(e) => {
