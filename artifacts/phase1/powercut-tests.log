@@ -1,174 +1,72 @@
-nohup: ignoring input
-[1m[powercut][0m the power-cut matrix, W0-W8
-[1m[powercut][0m building the step-driver loader (--cfg argus_test_ab_commit)
-[1;31mFAIL[0m W0a recovery, no guessed boot: "code=E_AB_CORRUPT" missing from /opt/argus-test/powercut/w0a/w0a.log
-      evidence (W0a recovery, no guessed boot):
-        [ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=1 attempts_used=0" reason=absent
-        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-[1;31mFAIL[0m W0a names both copies: "copy A crc fail, copy B absent" missing from /opt/argus-test/powercut/w0a/w0a.log
-      evidence (W0a names both copies):
-        [ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=1 attempts_used=0" reason=absent
-        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-[1;31mFAIL[0m W0a loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" should not appear in /opt/argus-test/powercut/w0a/w0a.log
-[1;32mPASS[0m W0b VM cut at the write boundary: exit status 0
-[1;32mPASS[0m W0b copy A was durable: found "stage=bootstrap event=copy_written copy=A"
-[1;31mFAIL[0m W0b boot continues from copy A: "stage=meta event=loaded seq=1 copy=A" missing from /opt/argus-test/powercut/w0b/w0b.log
-      evidence (W0b boot continues from copy A):
-        [ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=1 attempts_used=0" reason=absent
-        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-[1;31mFAIL[0m W0b copy B absent: "detail="copy B absent"" missing from /opt/argus-test/powercut/w0b/w0b.log
-      evidence (W0b copy B absent):
-        [ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=1 attempts_used=0" reason=absent
-        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-[1;32mPASS[0m W0b booted normally: found "[ARGUS-LOADER] stage=handoff event=jump"
-[1;31mFAIL[0m W1a torn copy B reported: "stage=meta event=copy_torn copy=B" missing from /opt/argus-test/powercut/w1a/w1a.log
-      evidence (W1a torn copy B reported):
-        [ARGUS-AB] stage=meta event=loaded seq=41 epoch=1 copy=B state=CANDIDATE_READY attempts=0 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_READY default=A candidate=B attempts_used=0 boot_nonce=0 pending_floor=0
-        [ARGUS-AB] stage=attempt event=not_consumed slot=B attempts_used=0 of=3 detail="attempt increment not durable, no handoff occurred"
-        [ARGUS-AB] stage=commit event=begin step=W2 seq=42 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=1 of=3 nonce=000000000000002a
-[1;31mFAIL[0m W1a previous record used: "using copy A seq=40" missing from /opt/argus-test/powercut/w1a/w1a.log
-      evidence (W1a previous record used):
-        [ARGUS-AB] stage=meta event=loaded seq=41 epoch=1 copy=B state=CANDIDATE_READY attempts=0 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_READY default=A candidate=B attempts_used=0 boot_nonce=0 pending_floor=0
-        [ARGUS-AB] stage=attempt event=not_consumed slot=B attempts_used=0 of=3 detail="attempt increment not durable, no handoff occurred"
-        [ARGUS-AB] stage=commit event=begin step=W2 seq=42 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=1 of=3 nonce=000000000000002a
-[1;31mFAIL[0m W1a no candidate: "state=STABLE" missing from /opt/argus-test/powercut/w1a/w1a.log
-      evidence (W1a no candidate):
-        [ARGUS-AB] stage=meta event=loaded seq=41 epoch=1 copy=B state=CANDIDATE_READY attempts=0 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_READY default=A candidate=B attempts_used=0 boot_nonce=0 pending_floor=0
-        [ARGUS-AB] stage=attempt event=not_consumed slot=B attempts_used=0 of=3 detail="attempt increment not durable, no handoff occurred"
-        [ARGUS-AB] stage=commit event=begin step=W2 seq=42 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W2 seq=42 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=1 of=3 nonce=000000000000002a
-[1;32mPASS[0m W1a stable slot booted: found "[ARGUS-LOADER] stage=handoff event=jump"
-[1;32mPASS[0m W1b VM cut after the write was flushed: exit status 0
-[1;32mPASS[0m W1b the write reached the medium: found "stage=commit event=flushed step=W1"
-[1;32mPASS[0m W1b state as read from media
-[1;32mPASS[0m W1b booted a kernel either way
-[1;31mFAIL[0m W2a torn copy reported: "stage=meta event=copy_torn copy=B" missing from /opt/argus-test/powercut/w2a/w2a.log
-      evidence (W2a torn copy reported):
-        [ARGUS-AB] stage=meta event=loaded seq=42 epoch=1 copy=B state=CANDIDATE_TRYING attempts=1 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=1 boot_nonce=42 pending_floor=0
-        [ARGUS-AB] stage=commit event=begin step=W3 seq=43 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=2 of=3 nonce=000000000000002b
-        [ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=CANDIDATE_TRYING trigger=attempt step=W3 seq=43
-[1;31mFAIL[0m W2a attempt not durable: "stage=attempt event=not_consumed" missing from /opt/argus-test/powercut/w2a/w2a.log
-      evidence (W2a attempt not durable):
-        [ARGUS-AB] stage=meta event=loaded seq=42 epoch=1 copy=B state=CANDIDATE_TRYING attempts=1 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=1 boot_nonce=42 pending_floor=0
-        [ARGUS-AB] stage=commit event=begin step=W3 seq=43 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=2 of=3 nonce=000000000000002b
-        [ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=CANDIDATE_TRYING trigger=attempt step=W3 seq=43
-[1;31mFAIL[0m W2a candidate still READY: "attempts_used=0 of=3" missing from /opt/argus-test/powercut/w2a/w2a.log
-      evidence (W2a candidate still READY):
-        [ARGUS-AB] stage=meta event=loaded seq=42 epoch=1 copy=B state=CANDIDATE_TRYING attempts=1 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=1 boot_nonce=42 pending_floor=0
-        [ARGUS-AB] stage=commit event=begin step=W3 seq=43 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W3 seq=43 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=2 of=3 nonce=000000000000002b
-        [ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=CANDIDATE_TRYING trigger=attempt step=W3 seq=43
-[1;32mPASS[0m W2b VM cut at the write boundary: exit status 0
-[1;32mPASS[0m W2b reached W2: found "stage=commit event=begin step=W2"
-[1;31mFAIL[0m W2b attempt 1 was durable: "stage=attempt event=consumed slot=B attempts_used=2 of=3" missing from /opt/argus-test/powercut/w2b/w2b.log
-      evidence (W2b attempt 1 was durable):
-[1;31mFAIL[0m W3a torn copy A reported: "stage=meta event=copy_torn copy=B" missing from /opt/argus-test/powercut/w3a/w3a.log
-      evidence (W3a torn copy A reported):
-        [ARGUS-AB] stage=meta event=loaded seq=43 epoch=1 copy=B state=CANDIDATE_TRYING attempts=2 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=2 boot_nonce=43 pending_floor=0
-        [ARGUS-AB] stage=commit event=begin step=W4 seq=44 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W4 seq=44 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W4 seq=44 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=3 of=3 nonce=000000000000002c
-        [ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=CANDIDATE_TRYING trigger=attempt step=W4 seq=44
-[1;31mFAIL[0m W3a only the last commit lost: "using copy A seq=42 attempts_used=1" missing from /opt/argus-test/powercut/w3a/w3a.log
-      evidence (W3a only the last commit lost):
-        [ARGUS-AB] stage=meta event=loaded seq=43 epoch=1 copy=B state=CANDIDATE_TRYING attempts=2 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=2 boot_nonce=43 pending_floor=0
-        [ARGUS-AB] stage=commit event=begin step=W4 seq=44 target=A offset=0x0 bytes=4096
-        [ARGUS-AB] stage=commit event=flushed step=W4 seq=44 target=A attempt=1
-        [ARGUS-AB] stage=commit event=verified step=W4 seq=44 target=A attempt=1
-        [ARGUS-AB] stage=attempt event=consumed slot=B attempts_used=3 of=3 nonce=000000000000002c
-        [ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=CANDIDATE_TRYING trigger=attempt step=W4 seq=44
-[1;32mPASS[0m W3b VM cut at the write boundary: exit status 0
-[1;32mPASS[0m W3b attempt 2 was durable
-[1;32mPASS[0m W4 VM cut at the write boundary: exit status 0
-[1;32mPASS[0m W4 rollback, not a fourth attempt
-[1;31mFAIL[0m W5a rollback repeated identically: "stage=rollback event=retry" missing from /opt/argus-test/powercut/w5a/w5a.log
-      evidence (W5a rollback repeated identically):
-        [ARGUS-AB] stage=meta event=loaded seq=45 epoch=1 copy=B state=ROLLBACK attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=ROLLBACK default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-        [ARGUS-AB] stage=rollback event=confirmed detail="rollback already durable, the stable slot boots" slot=A
-[1;31mFAIL[0m W5a exhaustion decided again: "stage=rollback event=exhausted slot=B attempts_used=3 target=A" missing from /opt/argus-test/powercut/w5a/w5a.log
-      evidence (W5a exhaustion decided again):
-        [ARGUS-AB] stage=meta event=loaded seq=45 epoch=1 copy=B state=ROLLBACK attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=ROLLBACK default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-        [ARGUS-AB] stage=rollback event=confirmed detail="rollback already durable, the stable slot boots" slot=A
-[1;32mPASS[0m W5b VM cut after the commit: exit status 0
-[1;32mPASS[0m W5b the transition was on the wire: found "to=ROLLBACK trigger=exhausted"
-[1;31mFAIL[0m W5b rollback durable, stable slot boots: "stage=rollback event=confirmed" missing from /opt/argus-test/powercut/w5b/w5b.log
-      evidence (W5b rollback durable, stable slot boots):
-[1;31mFAIL[0m W5b booted the stable slot: "[ARGUS-LOADER] stage=handoff event=jump" missing from /opt/argus-test/powercut/w5b/w5b.log
-[1;31mFAIL[0m W6a promotion re-derived and re-committed: "stage=promote event=retry" missing from /opt/argus-test/powercut/w6a/w6a.log
-      evidence (W6a promotion re-derived and re-committed):
-[1;31mFAIL[0m W6a promotion succeeded: "stage=promote event=ok" missing from /opt/argus-test/powercut/w6a/w6a.log
-      evidence (W6a promotion succeeded):
-[1;32mPASS[0m W6b VM cut after the commit: exit status 0
-[1;32mPASS[0m W6b the promotion was on the wire: found "stage=promote event=ok"
-[1;31mFAIL[0m W6b new default slot, journal set: "state=STABLE default=B" missing from /opt/argus-test/powercut/w6b/w6b.log
-      evidence (W6b new default slot, journal set):
-[1;31mFAIL[0m W6b floor raised from the journal: "stage=floor event=raised" missing from /opt/argus-test/powercut/w6b/w6b.log
-      evidence (W6b floor raised from the journal):
-[1;32mPASS[0m W7a VM cut between the floor copies: exit status 0
-[1;32mPASS[0m W7a copy 1 was written: found "stage=floor event=raised"
-[1;31mFAIL[0m W7a copy 1 written, copy 2 not: "stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"" missing from /opt/argus-test/powercut/w7a/w7a.log
+[powercut] the power-cut matrix, W0-W8
+[powercut] building the step-driver loader (--cfg argus_test_ab_commit)
+PASS W0a: copy A is CRC-invalid before the boot
+PASS W0a recovery, no guessed boot
+PASS W0a names both copies
+PASS W0a loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+PASS W0b VM cut at the write boundary: exit status 0
+PASS W0b copy A was durable: found "stage=bootstrap event=copy_written copy=A"
+PASS W0b boot continues from copy A
+PASS W0b copy B absent
+PASS W0b booted normally: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS W1a: copy B is CRC-invalid before the boot
+PASS W1a torn copy B reported
+PASS W1a previous record used
+PASS W1a no candidate
+PASS W1a stable slot booted: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS W1b VM cut after the write was flushed: exit status 0
+PASS W1b the write reached the medium: found "stage=commit event=flushed step=W1"
+PASS W1b state as read from media
+PASS W1b booted a kernel either way
+PASS W2a: copy B is CRC-invalid before the boot
+PASS W2a torn copy reported
+PASS W2a attempt not durable
+PASS W2a candidate still READY
+PASS W2b VM cut at the write boundary: exit status 0
+PASS W2b reached W2: found "stage=commit event=begin step=W2"
+PASS W2b attempt 1 was durable
+PASS W3a: copy B is CRC-invalid before the boot
+PASS W3a torn copy A reported
+PASS W3a only the last commit lost
+PASS W3b VM cut at the write boundary: exit status 0
+PASS W3b attempt 2 was durable
+PASS W4 VM cut at the write boundary: exit status 0
+PASS W4 rollback, not a fourth attempt
+PASS W5a: copy B is CRC-invalid before the boot
+PASS W5a rollback repeated identically
+PASS W5a exhaustion decided again
+PASS W5b VM cut after the commit: exit status 0
+PASS W5b the transition was on the wire: found "to=ROLLBACK trigger=exhausted"
+PASS W5b rollback durable, stable slot boots
+PASS W5b booted the stable slot: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS W6a: copy B is CRC-invalid before the boot
+PASS W6a promotion re-derived and re-committed
+PASS W6a promotion succeeded
+PASS W6b VM cut after the commit: exit status 0
+PASS W6b the promotion was on the wire: found "stage=promote event=ok"
+PASS W6b new default slot, journal set
+PASS W6b floor raised from the journal
+PASS W7a VM cut between the floor copies: exit status 0
+FAIL W7a copy 1 was written: "stage=floor event=raised" missing from /opt/argus-test/powercut/w7a/w7a.cut.log
+FAIL W7a copy 1 written, copy 2 not: "stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"" missing from /opt/argus-test/powercut/w7a/w7a.log
       evidence (W7a copy 1 written, copy 2 not):
-[1;31mFAIL[0m W7b floor raised from copy 1: "stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1" missing from /opt/argus-test/powercut/w7b/w7b.log
-      evidence (W7b floor raised from copy 1):
-        [ARGUS-AB] stage=meta event=loaded seq=43 epoch=1 copy=A state=STABLE attempts=0 default=B candidate=- last_good=B pending_floor=2 path=\ARGUS\AB.META
+        [ARGUS-AB] stage=meta event=loaded seq=43 copy=A epoch=1 state=STABLE attempts=0 default=B candidate=- last_good=B pending_floor=2 path=\ARGUS\AB.META
         [ARGUS-AB] stage=meta event=both_copies_valid copy=A detail="both copies valid, newest (epoch,seq) wins"
         [ARGUS-AB] stage=meta event=state state=STABLE default=B candidate=- attempts_used=0 boot_nonce=0 pending_floor=2
-        [ARGUS-AB] stage=floor event=already_raised floor=2 pending=2 detail="clearing pending"
+        [ARGUS-AB] stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1
         [ARGUS-AB] stage=commit event=begin step=W8 seq=44 target=B offset=0x1000 bytes=4096
         [ARGUS-AB] stage=commit event=flushed step=W8 seq=44 target=B attempt=1
         [ARGUS-AB] stage=commit event=verified step=W8 seq=44 target=B attempt=1
         [ARGUS-AB] stage=floor event=pending_cleared seq=44 floor=2
-[1;31mFAIL[0m W8a journal still set, floor already there: "stage=floor event=already_raised floor=2 pending=2" missing from /opt/argus-test/powercut/w8a/w8a.log
-      evidence (W8a journal still set, floor already there):
-        [ARGUS-AB] stage=meta event=loaded seq=44 epoch=1 copy=B state=STABLE attempts=0 default=B candidate=- last_good=B pending_floor=0 path=\ARGUS\AB.META
-        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
-        [ARGUS-AB] stage=meta event=state state=STABLE default=B candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
-[1;32mPASS[0m W8b VM cut after the clear: exit status 0
-[1;32mPASS[0m W8b the clear was on the wire: found "stage=floor event=pending_cleared"
-[1;32mPASS[0m W8b nothing left pending
-[1;32mPASS[0m W8b normal boot: found "[ARGUS-LOADER] stage=handoff event=jump"
+PASS W7b: copy 2 is CRC-invalid before the boot
+PASS W7b floor raised from copy 1
+PASS W8a: copy B is CRC-invalid before the boot
+PASS W8a journal still set, floor already there
+PASS W8b VM cut after the clear: exit status 0
+PASS W8b the clear was on the wire: found "stage=floor event=pending_cleared"
+PASS W8b nothing left pending
+PASS W8b normal boot: found "[ARGUS-LOADER] stage=handoff event=jump"
 
-[1m[powercut][0m matrix written to /opt/argus-test/powercut/matrix.md
+[powercut] matrix written to /opt/argus-test/powercut/matrix.md
 
-[1;31mpower-cut matrix (W0-W8): FAILED[0m
+power-cut matrix (W0-W8): FAILED

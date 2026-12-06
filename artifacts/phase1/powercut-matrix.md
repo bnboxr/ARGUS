@@ -1,88 +1,75 @@
 # Power-cut matrix — `spec/boot-ab-v1.md` §10
 
-**Status: RUN — the whole suite executed to completion on 2026-12-06.**
+**Status: RUN — the whole suite executed to completion on 2026-12-06, 12:22–12:37 UTC.**
 Raw log: `artifacts/phase1/powercut-tests.log` (the suite's own stdout, ANSI
-codes intact). Result line of the run: `power-cut matrix (W0-W8): FAILED`
-(24 assertions passed, 25 failed).
+stripped). Result line of the run: `power-cut matrix (W0-W8): FAILED`
+(55 assertions passed, 2 failed).
 
-Every row below ran. The serial lines are quoted verbatim from that row's own
-next-boot log (`<row>.log` in the suite's work directory) or, where marked, from
-its cut log. Where a row's boot printed no `[ARGUS-AB]` line at all, the row says
-so instead of quoting something that is not there. Rows whose expected §10 line
-did not appear are recorded as FAIL, not reworded into a pass.
+Every one of the 19 rows below ran in this run. Each row's serial line is quoted
+verbatim from that row's own next-boot log (`<row>.log` in the suite's work
+directory, `/opt/argus-test/powercut/`) or, where the row also asserts on the cut,
+from its cut log (`<row>.cut.log`). A row is PASS only where the §10 literal is
+literally present in the log; the one row whose expected line did not appear is
+recorded as FAIL. No row is NOT RUN.
+
+Every cut row reported exit status 0 from `tests/powercut.py`, i.e. the loader put
+the step byte on port `0xF4` and the harness cut the VM there: no cut row hit the
+120 s timeout, and no boot was repeated for a missing loader banner (the
+"firmware never launched the loader" retry in `tests/lib.sh` fired zero times).
 
 ## Rows
 
 | Step | Injected fault | Next boot (as printed) | Verdict |
 |---|---|---|---|
-| W0 (a) | `[SIMULAT]` sector tear at 1536 B in copy A of the bootstrap record | `stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0` and `stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=1 attempts_used=0" reason=absent` — copy A loaded as valid, a kernel booted | FAIL: no `E_AB_CORRUPT`, no `copy A crc fail, copy B absent`; the injected tear left copy A valid |
-| W0 (b) | real cut between copy A and copy B of the bootstrap (0x02) | `stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE attempts=0 default=A ...` and `stage=meta event=copy_torn copy=B ... reason=absent` | Cut PASS (VM cut at the boundary, `stage=bootstrap event=copy_written copy=A` in the cut log). Boot continued from copy A as §10 requires; the harness's literals `seq=1 copy=A` and `detail="copy B absent"` do not match the loader's printed field order/wording, so its two asserts are FAIL |
-| W1 (a) | `[SIMULAT]` sector tear at 2048 B in the target copy of the candidate commit | `stage=meta event=loaded seq=41 epoch=1 copy=B state=CANDIDATE_READY attempts=0 default=A candidate=B ...` and `stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"` | FAIL: no `copy_torn`; the new record was read as valid, so the tear did not take |
-| W1 (b) | real cut after `Flush`, before the read-back (0x91) | `stage=meta event=loaded seq=41 epoch=1 copy=B state=CANDIDATE_READY attempts=0 default=A candidate=B last_good=A pending_floor=0` | PASS (cut at the boundary; state as read from media, kernel booted) |
-| W2 (a) | `[SIMULAT]` sector tear at 1024 B in the target copy of attempt 1 | `stage=meta event=loaded seq=42 epoch=1 copy=B state=CANDIDATE_TRYING attempts=1 ...`, `stage=meta event=both_copies_valid copy=B ...`, `stage=attempt event=consumed slot=B attempts_used=2 of=3 nonce=000000000000002b` | FAIL: no `copy_torn`, no `not_consumed`; the attempt was consumed, not lost |
-| W2 (b) | real cut after the attempt commit, before handoff (0x92) | Cut log: `stage=commit event=begin step=W2 seq=42 target=B`, `event=flushed`, `event=verified`. Next boot's log carries no `[ARGUS-AB]` line at all | FAIL: the expected `stage=attempt event=consumed slot=B attempts_used=2 of=3` never appeared |
-| W3 (a) | `[SIMULAT]` sector tear at 1024 B in the target copy of attempt 2 | `stage=meta event=loaded seq=43 epoch=1 copy=B state=CANDIDATE_TRYING attempts=2 ...`, `both_copies_valid copy=B ...`, `stage=attempt event=consumed slot=B attempts_used=3 of=3 nonce=000000000000002c` | FAIL: no `copy_torn`; the tear did not take and attempt 3 was consumed |
-| W3 (b) | real cut after the attempt commit, before handoff (0x93) | `stage=attempt event=consumed slot=B attempts_used=3 of=3 nonce=000000000000002c` | PASS |
-| W4 | real cut after the third attempt commit, before handoff (0x94) | `stage=rollback event=exhausted slot=B attempts_used=3 target=A` | PASS: rollback, not a fourth attempt |
-| W5 (a) | `[SIMULAT]` sector tear in the target copy of the rollback commit | `stage=meta event=loaded seq=45 epoch=1 copy=B state=ROLLBACK attempts=0 ...`, `stage=rollback event=confirmed detail="rollback already durable, the stable slot boots" slot=A` | FAIL: no `rollback event=retry` and no second `exhausted`; the rollback record was read as already durable |
-| W5 (b) | real cut after the rollback commit and its log line (0x75) | Cut log: `to=ROLLBACK trigger=exhausted` present. Next boot's log carries no `[ARGUS-AB]` line | FAIL: no `stage=rollback event=confirmed` and no `stage=handoff event=jump` |
-| W6 (a) | `[SIMULAT]` sector tear in the target copy of the promotion commit | Next boot's log carries no `[ARGUS-AB]` line | FAIL: neither `stage=promote event=retry` nor `event=ok` appeared |
-| W6 (b) | real cut after the promotion commit and its log line (0x76) | Cut log: `stage=promote event=ok from=A to=B security_version=2 pending_floor=2 seq=43`. Next boot's log carries no `[ARGUS-AB]` line | FAIL: neither `state=STABLE default=B` nor `stage=floor event=raised` appeared |
-| W7 (a) | real cut between the two floor copies (0x18) | Cut log: `stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1` followed by `stage=commit event=begin step=W8 ...` — the cut landed after the floor was fully raised. Next boot's log carries no `[ARGUS-AB]` floor line | FAIL: the §10 line `stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"` was **not** produced |
-| W7 (b) | `[SIMULAT]` sector tear at 512 B in floor copy 2 | `stage=meta event=loaded seq=43 epoch=1 copy=A state=STABLE ... pending_floor=2`, `stage=floor event=already_raised floor=2 pending=2 detail="clearing pending"`, `stage=floor event=pending_cleared seq=44 floor=2` | FAIL: no `stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1`; the floor was already at 2 |
-| W8 (a) | `[SIMULAT]` sector tear in the target copy of the pending_floor clear | `stage=meta event=loaded seq=44 epoch=1 copy=B state=STABLE ... pending_floor=0`, `stage=meta event=both_copies_valid copy=B ...` | FAIL: no `stage=floor event=already_raised floor=2 pending=2`; the clear had taken |
-| W8 (b) | real cut after the journal clear and its log line (0x79) | `stage=meta event=loaded seq=44 epoch=1 copy=B state=STABLE attempts=0 default=B candidate=- last_good=B pending_floor=0` | PASS: `pending_floor=0` and a normal boot |
+| W0 (a) | `[SIMULAT]` sector tear at 128 B in copy A of the bootstrap record | `stage=meta event=corrupt detail="copy A crc fail, copy B absent" code=E_AB_CORRUPT path=\ARGUS\AB.META` and `stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT`; no `[ARGUS-KERNEL] stage=entry event=banner` in the log | PASS: both copies named, no guessed boot, no kernel loaded |
+| W0 (b) | real cut between copy A and copy B of the bootstrap (port 0xF4 = 0x02) | cut log: `stage=bootstrap event=copy_written copy=A seq=1 offset=0x0 verified=1`. Next boot: `stage=meta event=loaded seq=1 copy=A detail="copy B absent" epoch=1 state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0` and `[ARGUS-LOADER] stage=handoff event=jump` | PASS: copy A durable, boot continued from it |
+| W1 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of the candidate commit | `stage=meta event=loaded seq=40 copy=A epoch=1 state=STABLE ...`, `stage=meta event=copy_torn copy=B crc_stored=0x6993ea47 detail="using copy A seq=40"`, `stage=meta event=state state=STABLE ...`; `[ARGUS-LOADER] stage=handoff event=jump` | PASS: torn copy B reported, previous record used, no candidate |
+| W1 (b) | real cut after `Flush`, before the read-back (port 0xF4 = 0x91) | cut log: `stage=commit event=flushed step=W1 seq=41 target=B attempt=1`. Next boot: `stage=meta event=loaded seq=41 copy=B epoch=1 state=CANDIDATE_READY attempts=0 default=A candidate=B last_good=A pending_floor=0`; kernel banner present | PASS: state as read from media, kernel booted |
+| W2 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of attempt 1 | `stage=meta event=copy_torn copy=B crc_stored=0xe7623359 detail="using copy A seq=41"`, `stage=attempt event=not_consumed slot=B attempts_used=0 of=3 detail="attempt increment not durable, no handoff occurred"` | PASS: torn copy reported, attempt not durable, candidate still READY |
+| W2 (b) | real cut after the attempt commit, before handoff (port 0xF4 = 0x92) | cut log: `stage=commit event=begin step=W2 seq=42 target=B offset=0x1000 bytes=4096`. Next boot: `stage=attempt event=consumed slot=B attempts_used=2 of=3 nonce=000000000000002b` | PASS: attempt 1 was durable |
+| W3 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of attempt 2 | `stage=meta event=copy_torn copy=B crc_stored=0x9ad37e2d detail="using copy A seq=42 attempts_used=1"` | PASS: torn copy reported, only the last commit lost |
+| W3 (b) | real cut after the attempt commit, before handoff (port 0xF4 = 0x93) | `stage=attempt event=consumed slot=B attempts_used=3 of=3 nonce=000000000000002c` | PASS: attempt 2 was durable |
+| W4 | real cut after the third attempt commit, before handoff (port 0xF4 = 0x94) | `stage=rollback event=exhausted slot=B attempts_used=3 target=A` and `stage=state event=transition from=CANDIDATE_TRYING to=ROLLBACK trigger=exhausted` | PASS: rollback, not a fourth attempt |
+| W5 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of the rollback commit | `stage=meta event=copy_torn copy=B crc_stored=0x86fa2ce1 detail="using copy A seq=44 attempts_used=3"`, `stage=rollback event=retry detail="previous commit torn, exhausting again" attempts_used=3 slot=B`, `stage=rollback event=exhausted slot=B attempts_used=3 target=A` | PASS: rollback repeated identically, exhaustion decided again |
+| W5 (b) | real cut after the rollback commit and its log line (port 0xF4 = 0x75) | cut log: `to=ROLLBACK trigger=exhausted`. Next boot: `stage=rollback event=confirmed detail="rollback already durable, the stable slot boots" slot=A`; `[ARGUS-LOADER] stage=handoff event=jump` | PASS: rollback durable, stable slot booted |
+| W6 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of the promotion commit | `stage=promote event=retry detail="promotion re-derived from the state on media, re-committing"`, then `stage=promote event=ok from=A to=B security_version=2 pending_floor=2 seq=43` | PASS: promotion re-derived, re-committed and succeeded |
+| W6 (b) | real cut after the promotion commit and its log line (port 0xF4 = 0x76) | cut log: `stage=promote event=ok from=A to=B security_version=2 pending_floor=2 seq=43`. Next boot: `stage=meta event=state state=STABLE default=B candidate=- ... pending_floor=2`, `stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1` | PASS: new default slot, floor raised from the journal |
+| W7 (a) | real cut between the two floor copies (port 0xF4 = 0x18) | cut log carries no `stage=floor event=raised` — the cut landed before the floor write. Next boot: `stage=meta event=loaded seq=43 copy=A ... pending_floor=2`, `stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1`, `stage=floor event=pending_cleared seq=44 floor=2` | **FAIL**: the §10 line `stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"` was not produced |
+| W7 (b) | `[SIMULAT]` sector tear at 16 B in floor copy 2 | `stage=floor event=pending retry=1 detail="floor copy 2 torn, copy 1 used" copy1=1`, then `stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1` | PASS: floor raised from copy 1 |
+| W8 (a) | `[SIMULAT]` sector tear at 128 B in the target copy of the pending_floor clear | `stage=meta event=copy_torn copy=B crc_stored=0x2f2dbaa7 detail="using copy A seq=43"`, `stage=floor event=already_raised floor=2 pending=2 detail="clearing pending"` | PASS: journal still set, floor already there |
+| W8 (b) | real cut after the journal clear and its log line (port 0xF4 = 0x79) | cut log: `stage=floor event=pending_cleared seq=44 floor=2`. Next boot: `stage=meta event=loaded seq=44 copy=B epoch=1 state=STABLE attempts=0 default=B candidate=- last_good=B pending_floor=0`; `[ARGUS-LOADER] stage=handoff event=jump` | PASS: nothing left pending, normal boot |
 
-**W7a — observed, and it deviates from §10.** §10 says a cut between the two
-floor copies leaves copy 1 written and copy 2 not, and the next boot must print
+Totals: **18 of 19 rows PASS, 1 FAIL (W7a)**; 55 assertions passed, 2 failed.
+
+## W7a — observed, and it deviates from §10
+
+§10 says a cut between the two floor copies leaves copy 1 written and copy 2 not,
+and the next boot must print
 `stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"`.
-That line was **not** observed. What the run printed instead, in the cut log at
-the `0x18` boundary, was
-`stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1` followed
-immediately by `stage=commit event=begin step=W8 seq=44 target=B` — i.e. the cut
-landed after both floor copies were written, and the next boot printed no floor
-line at all. So W7a is recorded as the deviation, not as a pass.
+This run printed that line nowhere. At the `0x18` boundary the cut log contains
+no floor line at all, so the VM was stopped before the first floor copy was
+written; the boot after the cut then wrote both floor copies itself
+(`stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1`, then
+`stage=floor event=pending_cleared seq=44 floor=2`) and the journal was already
+clear. The row is recorded as FAIL, not reworded into a pass: the §10 recovery
+line for "copy 1 written, copy 2 not" is still unproven, and the `0x18` marker
+does not currently land between the two floor writes on this build.
 
-## What the run establishes, and what it does not
+## Note on the earlier host/firmware artefact
 
-- The real-cut rows that reached their step (W0b, W1b, W3b, W4, W5b, W6b, W8b)
-  show the `quit` landing on the announced port value and the commit lines on the
-  wire. Where a next boot printed nothing (W2b, W5b, W6b, W7a) the row failed
-  its assertion and is recorded that way.
-- Every `[SIMULAT]` row failed for the same reason: the injected sector tear did
-  not produce a torn copy. The next boot read the new record as valid
-  (`event=both_copies_valid`), so none of the torn-copy recovery paths were
-  exercised. The tear injection (`tests/ab-meta.py --tear`), not the loader, is
-  what these rows currently show as broken.
-- No row is reported as passing on a line that was not printed.
+The previous run of this suite left W2b, W5b, W6b and W7a with zero-byte or
+banner-less next-boot logs: OVMF never reached BDS, so the loader was never
+launched (`fsck.vfat` clean, both ESP files intact, the same image booting on
+retry). That was a host/firmware artefact, not a product defect, and the standing
+hypothesis was a stale/blank `OVMF_VARS` file. **It did not recur in this run**:
+`tests/lib.sh`'s "the firmware never launched the loader" retry fired zero times,
+and all 19 rows produced loader output. The leftover files `/tmp/varsblank.log`
+(has `BdsDxe: loading ...` plus 213 loader lines) and `/tmp/varszero.log` (a
+next-boot log with no firmware lines at all) are from that earlier investigation
+and do not by themselves confirm the VARS hypothesis; it remains the hypothesis,
+not a finding.
 
-## A/B format suite (`tests/ab-tests.sh`) — run, real output
+## A/B format suite (`tests/ab-tests.sh`) — earlier run, not re-run here
 
-Full log: `artifacts/phase1/ab-tests.log` (verbatim, ANSI stripped by the reader).
-Image: built by `./build.sh` at 11:46, `security_version=2`.
-
-| Test | Verdict | Serial line that proves it |
-|---|---|---|
-| T01 | PASS | `[ARGUS-AB] stage=meta event=loaded seq=1 epoch=1 copy=A state=STABLE ...` |
-| T02 | PASS | `[ARGUS-AB] stage=meta event=copy_torn copy=B crc_stored=0x00000000 detail="using copy A seq=7 attempts_used=0" reason=crc fail` |
-| T03 | PASS | `[ARGUS-AB] stage=meta event=corrupt detail="copy A crc fail, copy B crc fail" code=E_AB_CORRUPT` |
-| T04 | PASS | `[ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2 state=STABLE default=A` |
-| T05 | PASS | `[ARGUS-AB] stage=meta event=version detail="both copies carry an unsupported fmt_version" code=E_AB_VERSION` |
-| T06 | PASS | `[ARGUS-AB] stage=meta event=seq_equal detail="both copies valid with the same (epoch, seq)" code=E_AB_SEQ` |
-| T07 | PASS | `[ARGUS-AB] stage=meta event=corrupt ... code=E_AB_CORRUPT` (exit status 1, no kernel loaded) |
-| T08 | PASS | `[ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT` — `attempts_used=4` refused with `E_AB_CORRUPT`, recovery, exit status 1, no kernel |
-
+Unchanged from the previous session; full log `artifacts/phase1/ab-tests.log`.
 `AB.META format and read rules (T01-T08): PASSED`, `AB_RC=0`.
-
-## Blocker found and fixed before this matrix could be filled
-
-The first run of the A/B suite failed T01 with
-`stage=meta event=seq_equal ... code=E_AB_SEQ` on a perfectly valid record.
-Cause: `bootstrap` (§4.5) writes the *same* record into both copies, and
-`read_two` (§2.4.5) refused any two copies with equal `(epoch, seq)` — including
-its own bootstrap output.
-
-Fix: `security/src/abmeta.rs` accepts two **byte-identical** copies at equal
-`(epoch, seq)` (reporting copy A) and still refuses `E_AB_SEQ` when the two
-records differ; `spec/boot-ab-v1.md` §2.4.5 states the exception. Unit tests:
-`cargo test -p argus-security` → 47 passed.
