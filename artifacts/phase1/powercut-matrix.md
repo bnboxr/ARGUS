@@ -54,11 +54,11 @@ Image: built by `./build.sh` at 11:46, `security_version=2`.
 | T04 | PASS | `[ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2 state=STABLE default=A` |
 | T05 | PASS | `[ARGUS-AB] stage=meta event=version detail="both copies carry an unsupported fmt_version" code=E_AB_VERSION` |
 | T06 | PASS | `[ARGUS-AB] stage=meta event=seq_equal detail="both copies valid with the same (epoch, seq)" code=E_AB_SEQ` |
-| T07 | not observed | the suite was still on the T07 boot when the run was cut short |
-| T08 | not observed | — |
+| T07 | PASS | `[ARGUS-AB] stage=meta event=corrupt ... code=E_AB_CORRUPT` (exit status 1, no kernel loaded) |
+| T08 | not observed | the suite was still on the T08 boot when the run was cut short |
 
-T07 and T08 are **not** reported as passing. Their boots are the only two rows of
-that suite left; re-running `./tests/ab-tests.sh` finishes them in ~2 minutes.
+T08 is **not** reported as passing. It is the only row of that suite left;
+re-running `./tests/ab-tests.sh` finishes it in about a minute.
 
 ## Blocker found and fixed before this matrix could be filled
 
