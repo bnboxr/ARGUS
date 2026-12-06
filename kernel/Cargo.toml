@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 argus-shared = { path = "../shared" }
+argus-security = { path = "../security" }
 
 [build-dependencies]
 # Deliberately empty. See ../deps.md.

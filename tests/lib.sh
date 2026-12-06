@@ -33,11 +33,15 @@ new_image() {
     # run.sh reports build time from this file; copy it so the log is complete.
     [ -f "$ROOT/dist/build-timing.txt" ] && cp "$ROOT/dist/build-timing.txt" "$dir/dist/"
     # Reset the boot-time state a previous ./run.sh left behind. Every case must
-    # start from the image *as built*: \ARGUS\CONFIRM absent (no boot confirmed
-    # yet) and \ARGUS\FLOOR at its seeded value. Without this, a case inherits a
-    # floor of 2 from whatever was booted last and refuses for the wrong reason —
-    # which is exactly the bug this line fixes, observed once.
-    MTOOLS_SKIP_CHECK=1 mdel -i "$dir/dist/argus-disk.img@@1M" ::/ARGUS/CONFIRM 2>/dev/null || true
+    # start from the image *as built*: \ARGUS\FLOOR at its seeded value and no
+    # \ARGUS\AB.META. Without this, a case inherits a floor of 2 from whatever was
+    # booted last and refuses for the wrong reason — which is exactly the bug this
+    # line fixes, observed once.
+    #
+    # The retired \ARGUS\CONFIRM marker file is gone from the boot path: the
+    # confirmation is the ArgusBootConfirm UEFI variable, which lives in the
+    # firmware's NVRAM, not on this disk image.
+    MTOOLS_SKIP_CHECK=1 mdel -i "$dir/dist/argus-disk.img@@1M" ::/ARGUS/AB.META 2>/dev/null || true
     cp "$ROOT/dist/esp/ARGUS/FLOOR" "$dir/dist/floor.seed"
     MTOOLS_SKIP_CHECK=1 mcopy -o -i "$dir/dist/argus-disk.img@@1M" "$dir/dist/floor.seed" ::/ARGUS/FLOOR
     printf '%s\n' "$dir/dist/argus-disk.img"
@@ -72,10 +76,15 @@ get_file() {
 #
 # The log goes to <dir>/<logname>.log and the exit status is returned, so the
 # caller asserts on both without re-implementing the verdict.
+# Each case gets its own NVRAM, kept across the boots of that case and no
+# further: the kernel writes ArgusBootConfirm at M1 and the *next* boot's loader
+# reads it, so a case that boots twice in the same directory is exercising the
+# real channel — and a case must never inherit another case's variable.
 boot() {
     local dir="$1" logname="$2"
     ARGUS_DIST="$dir/dist" \
     ARGUS_LOG="$dir/$logname.log" \
+    ARGUS_VARS="$dir/OVMF_VARS.fd" \
     BOOT_TIMEOUT="$TEST_TIMEOUT" \
     "$ROOT/run.sh" > "$dir/$logname.stdout" 2>&1
     printf '%s\n' "$?"

@@ -10,14 +10,15 @@
 //!    `payload_digest` with the public key compiled into this image
 //! 3. check `min_loader_version` against our own, then `slot` against the slot
 //!    actually booting
-//! 4. read the floor and the confirmation marker, and refuse a manifest whose
-//!    `security_version` is below either (`E_MANIFEST_ROLLBACK`)
+//! 4. read the floor and refuse a manifest whose `security_version` is below
+//!    the effective floor — `max(floor_file, AB.META.pending_floor)`
 //! 5. only then read the kernel, and check the digest *inside the signed
 //!    manifest* against the exact bytes loaded — the manifest is authoritative,
 //!    never a detached signature
 //! 6. check the boot config the same way
-//! 7. just before handoff, write the confirmation marker and, if the previous
-//!    boot's marker allows it, raise the floor
+//! 7. read the kernel-written `ArgusBootConfirm` variable and match it against
+//!    the metadata (`spec/boot-confirm-v1.md` §4). The loader never writes and
+//!    never deletes it, and it no longer raises the floor on its own word.
 //!
 //! Each refusal has its own named code and its own serial line, because "boot
 //! failed" is not a diagnosis. `tests/manifest-tests.sh` asserts on the codes.
@@ -28,9 +29,9 @@
 use core::fmt::{self, Write};
 use core::ptr::null_mut;
 
-use argus_security::floor::{
-    self, ConfirmRecord, CopyState, FloorRecord, FILE_SIZE,
-};
+use argus_security::abmeta;
+use argus_security::confirm;
+use argus_security::floor::{self, CopyState, FloorRecord, FILE_SIZE};
 use argus_security::manifest::{Manifest, SLOT_A};
 use argus_security::rsa::{self, PublicKey};
 use argus_security::sha256;
@@ -79,8 +80,9 @@ pub fn kernel_path(slot: u8) -> &'static str {
 pub const CONFIG_PATH: &str = "\\ARGUS\\BOOT.CFG";
 /// The anti-replay floor. **Placeholder for a TPM NV index** — see README.
 pub const FLOOR_PATH: &str = "\\ARGUS\\FLOOR";
-/// The "a boot of this manifest is in progress" marker.
-pub const CONFIRM_PATH: &str = "\\ARGUS\\CONFIRM";
+// `\ARGUS\CONFIRM` is gone from the boot path: the confirmation is the
+// `ArgusBootConfirm` variable, written by the kernel and read by the loader
+// (`spec/boot-confirm-v1.md` §5). The retired file marker was `ARGCONF1`.
 
 /// The slot a manifest is expected to be for, when no slot was given. Kept so
 /// the single-slot call sites read the same as before; slice 3 passes the slot
@@ -511,19 +513,22 @@ pub struct BootState {
     pub floor: FloorRecord,
     /// `true` when the floor file was actually present on the volume.
     pub floor_present: bool,
-    pub confirm: Option<ConfirmRecord>,
 }
 
-/// Read the floor and the confirmation marker and refuse a rollback.
+/// Read the floor and refuse a rollback.
 ///
-/// The *effective* floor is `max(floor_file, last_booted.security_version)`.
-/// The confirmation marker is what raises the floor one boot later: see
-/// `commit_boot_state`. Reading both here means a manifest that is below either
-/// one never reaches the kernel.
+/// The *effective* floor is `max(floor_file, pending_floor)`
+/// (`spec/boot-confirm-v1.md` §5). `pending_floor` comes from `AB.META`, where
+/// it is the journal of a promotion that has already happened — a kernel wrote
+/// a confirmation and the loader committed the transition. It is **not** a
+/// prediction and it is not a marker the loader writes before the handoff:
+/// `\ARGUS\CONFIRM` is out of the boot path entirely, because a floor that rises
+/// on the loader's own word rises on nothing.
 pub fn enforce_rollback(
     bs: &BootServices,
     sfs: *mut SimpleFileSystem,
     manifest: &Manifest,
+    pending_floor: u64,
     ser: &mut Serial,
 ) -> Result<BootState, Refusal> {
     let refuse = |stage: &'static str, code: &'static str| Refusal { stage, code };
@@ -570,46 +575,7 @@ pub fn enforce_rollback(
         }
     };
 
-    // --- confirmation marker ----------------------------------------------
-    let confirm = match read_file(bs, sfs, CONFIRM_PATH, MAX_SMALL_FILE) {
-        Ok((buf, len)) => {
-            // SAFETY: pool buffer of `len` initialised bytes.
-            let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
-            match floor::parse_confirm_file(bytes) {
-                CopyState::Valid(c) => {
-                    let _ = writeln!(
-                        ser,
-                        "[ARGUS-LOADER] stage=confirm event=found slot={} security_version={} seq={} payload_digest={}",
-                        slot_name(c.slot),
-                        c.security_version,
-                        c.seq,
-                        Hex(&c.payload_digest)
-                    );
-                    Some(c)
-                }
-                CopyState::Corrupt => {
-                    // A damaged marker must not raise anything, and must not
-                    // stop the boot: it is not authoritative, the floor is.
-                    let _ = writeln!(
-                        ser,
-                        "[ARGUS-LOADER] stage=confirm event=corrupt detail=\"neither copy passes its CRC; ignoring\""
-                    );
-                    None
-                }
-                CopyState::Absent => {
-                    let _ = writeln!(ser, "[ARGUS-LOADER] stage=confirm event=absent");
-                    None
-                }
-            }
-        }
-        Err(_) => {
-            let _ = writeln!(ser, "[ARGUS-LOADER] stage=confirm event=absent");
-            None
-        }
-    };
-
     // --- the check ---------------------------------------------------------
-    let pending_floor = confirm.map(|c| c.security_version).unwrap_or(0);
     let effective = core::cmp::max(floor_record.0.floor, pending_floor);
     let _ = writeln!(
         ser,
@@ -644,98 +610,235 @@ pub fn enforce_rollback(
     Ok(BootState {
         floor: floor_record.0,
         floor_present: floor_record.1,
-        confirm,
     })
 }
 
-/// Persist the confirmation marker for this boot, and raise the floor if the
-/// *previous* boot's marker allows it.
+/// Persist nothing, and say so.
 ///
-/// The rule, and its cost, stated plainly:
-///
-/// * the floor rises **only after a manifest has booted once and the machine
-///   came back up to boot again**, never at install time and never before the
-///   handoff. A power cut between handoff and the next boot leaves the floor
-///   where it was: no false floor, which is the failure mode that matters.
-/// * the price is a one-boot window: between the first boot of a new version
-///   and the next boot, an attacker with disk access can still present the
-///   previous version. `boot-trust-model-v1.md` §4 accepts the same window for
-///   the same reason.
-///
-/// Failure to write is reported and does not stop the boot — the machine still
-/// runs the version it just verified, it just will not raise the floor. That is
-/// logged as `event=write_failed` so it can never pass silently.
+/// Before `spec/boot-confirm-v1.md` this function raised the floor from
+/// `\ARGUS\CONFIRM`, a marker the loader wrote itself just before the handoff.
+/// That is the loader vouching for its own handoff: it cannot know whether the
+/// kernel ran. The floor now rises only from `AB.META.pending_floor`, written in
+/// the same commit as a transition that a **kernel-written** confirmation
+/// caused (§5, and `boot-ab-v1.md` §8 direction 2). So the only thing left here
+/// is the line that reports the floor this boot enforced, which `run.sh` and the
+/// tests read.
 pub fn commit_boot_state(
-    bs: &BootServices,
-    sfs: *mut SimpleFileSystem,
     state: &BootState,
-    manifest: &Manifest,
     floor_now: u64,
     ser: &mut Serial,
 ) {
-    let pending = state.confirm.map(|c| c.security_version).unwrap_or(0);
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=floor event=stable floor={} pending=0 detail=\"the loader raises nothing; the floor moves only from a kernel confirmation\"",
+        floor_now.max(state.floor.floor)
+    );
+}
 
-    // `floor_now` is the floor after the `pending_floor` journal in AB.META has
-    // been applied (§8). Comparing against it keeps this from writing the same
-    // value twice and reporting two raises for one boot.
-    if pending > floor_now {
-        let raised = FloorRecord {
-            seq: state.floor.seq.wrapping_add(1),
-            floor: pending,
-        };
-        let bytes = floor::encode_floor_file(&raised);
-        match write_two_copy_marked(bs, sfs, FLOOR_PATH, &bytes, crate::ab::STEP_W7A, crate::ab::STEP_W7B) {
-            Ok(()) => {
-                let _ = writeln!(
-                    ser,
-                    "[ARGUS-LOADER] stage=floor event=raised from={} to={} seq={} trigger=confirmed_boot path={}",
-                    floor_now, raised.floor, raised.seq, FLOOR_PATH
-                );
-            }
-            Err(reason) => {
-                let _ = writeln!(
-                    ser,
-                    "[ARGUS-LOADER] stage=floor event=write_failed from={} to={} reason={} detail=\"floor not raised; the next boot will retry\"",
-                    floor_now, raised.floor, reason
-                );
-            }
-        }
-    } else {
+// ---------------------------------------------------------------------------
+// The kernel-written confirmation channel
+// ---------------------------------------------------------------------------
+
+/// `ArgusBootConfirm`, read through `RuntimeServices.GetVariable`.
+///
+/// The loader never writes it and never deletes it: deleting it would lose a
+/// confirmation to a power cut and manufacture a false rollback (§4, "Regula de
+/// replay"). Acceptance is made stale by the commit that follows it, because
+/// every commit changes `seq`.
+///
+/// Every outcome has its own line, and "the firmware says there is no variable"
+/// is kept distinct from "the firmware would not tell us", so the log cannot
+/// claim the kernel failed to write when the read itself failed.
+pub fn read_confirm(system_table: *mut SystemTable, ser: &mut Serial) -> Option<confirm::Record> {
+    if system_table.is_null() {
         let _ = writeln!(
             ser,
-            "[ARGUS-LOADER] stage=floor event=stable floor={} pending={} detail=\"nothing to raise\"",
-            floor_now, pending
+            "[ARGUS-AB] stage=confirm event=unreadable status=no_system_table"
         );
+        return None;
+    }
+    // SAFETY: the firmware handed us this table in `efi_main` and it stays
+    // valid until `ExitBootServices`; we read one declared field.
+    let rt = unsafe { (*system_table).runtime_services } as *mut RuntimeServices;
+    if rt.is_null() {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-AB] stage=confirm event=unreadable status=no_runtime_services"
+        );
+        return None;
     }
 
-    let next_seq = state.confirm.map(|c| c.seq).unwrap_or(0).wrapping_add(1);
-    let record = ConfirmRecord {
-        seq: next_seq,
-        slot: manifest.slot,
-        security_version: manifest.security_version,
-        payload_digest: manifest.payload_digest,
+    let name = confirm::NAME_NUL;
+    let guid = confirm_guid();
+    let mut buf = [0u8; confirm::RECORD_LEN];
+    let mut size = buf.len();
+    let mut attrs = 0u32;
+    // SAFETY: `rt` points at the firmware's runtime services table; `name` and
+    // `guid` outlive the call; `buf`/`size` describe a 96-byte buffer the
+    // firmware writes at most `size` bytes into and updates `size` to the
+    // variable's real length, which we check below before reading it.
+    let status = unsafe {
+        ((*rt).get_variable)(
+            name.as_ptr(),
+            &guid,
+            &mut attrs,
+            &mut size,
+            buf.as_mut_ptr(),
+        )
     };
-    let bytes = floor::encode_confirm_file(&record);
-    match write_two_copy_file(bs, sfs, CONFIRM_PATH, &bytes) {
+
+    if status == EFI_NOT_FOUND {
+        let _ = writeln!(ser, "[ARGUS-AB] stage=confirm event=absent");
+        return None;
+    }
+    if is_error(status) {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-AB] stage=confirm event=unreadable status=0x{:x}",
+            status
+        );
+        return None;
+    }
+
+    // `size` is what the firmware says the variable is. A buffer-too-small read
+    // leaves it larger than ours; a wrong length is corruption, not a guess.
+    match confirm::decode(&buf[..size.min(buf.len())]) {
+        Ok(rec) if size == confirm::RECORD_LEN => {
+            if rec.boot_nonce == 0 {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=confirm event=no_boot_pending variable_nonce=0x{:016x} ab_seq={} detail=\"left over from an earlier life; not touched, not accepted\"",
+                    rec.boot_nonce, rec.ab_seq
+                );
+                return None;
+            }
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=confirm event=found slot={} milestone={} ab_seq={} ab_epoch={} security_version={} slot_generation={} nonce=0x{:016x} attributes=0x{:x}",
+                slot_name(rec.slot),
+                rec.milestone,
+                rec.ab_seq,
+                rec.ab_epoch,
+                rec.security_version,
+                rec.slot_generation,
+                rec.boot_nonce,
+                attrs
+            );
+            Some(rec)
+        }
+        Ok(_) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=confirm event=corrupt detail=\"size\" code=E_CONFIRM_CORRUPT variable_bytes={}",
+                size
+            );
+            None
+        }
+        Err(e) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=confirm event=corrupt detail=\"{}\" code=E_CONFIRM_CORRUPT variable_bytes={}",
+                e.detail(),
+                size
+            );
+            None
+        }
+    }
+}
+
+/// The eight tests of §4, in order, against the state this boot is running.
+///
+/// Returns `true` only when every test passed. A failure prints the event the
+/// specification names for it, with the two values that disagreed, so a
+/// diagnosis does not need a debugger.
+pub fn match_confirm(
+    rec: Option<confirm::Record>,
+    meta: Option<&abmeta::Meta>,
+    manifest: &Manifest,
+    required_milestone: u8,
+    ser: &mut Serial,
+) -> bool {
+    let (rec, m) = match (rec, meta) {
+        (Some(r), Some(m)) => (r, m),
+        // No record, or no AB.META to match it against: nothing to accept.
+        (None, _) => return false,
+        (Some(_), None) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=confirm event=unmatched detail=\"no AB.META to match the record against\""
+            );
+            return false;
+        }
+    };
+
+    let exp = confirm::Expectations {
+        boot_slot: m.boot_slot(),
+        ab_epoch: m.epoch,
+        ab_seq: m.seq,
+        boot_nonce: m.boot_nonce,
+        security_version: manifest.security_version,
+        slot_generation: manifest.slot_generation,
+        kernel_digest: manifest.kernel_digest,
+        required_milestone,
+    };
+
+    match confirm::matches(&rec, &exp) {
         Ok(()) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=confirm event=pending seq={} slot={} security_version={} payload_digest={} path={}",
-                record.seq,
-                slot_name(record.slot),
-                record.security_version,
-                Hex(&record.payload_digest),
-                CONFIRM_PATH
+                "[ARGUS-AB] stage=confirm event=match slot={} ab_seq={} nonce=0x{:016x} security_version={} slot_generation={} milestone={}",
+                slot_name(rec.slot),
+                rec.ab_seq,
+                rec.boot_nonce,
+                rec.security_version,
+                rec.slot_generation,
+                rec.milestone
             );
+            true
         }
-        Err(reason) => {
+        Err(e) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=confirm event=write_failed seq={} reason={} detail=\"the floor will not rise on the next boot\"",
-                record.seq, reason
+                "[ARGUS-AB] stage=confirm event={} variable={} expected={} slot={} ab_seq={} nonce=0x{:016x}",
+                e.event(),
+                match e {
+                    confirm::Mismatch::OtherSlot => slot_name(rec.slot),
+                    confirm::Mismatch::StaleEpoch => "ab_epoch",
+                    confirm::Mismatch::StaleSeq => "ab_seq",
+                    confirm::Mismatch::StaleNonce => "boot_nonce",
+                    confirm::Mismatch::VersionMismatch => "security_version",
+                    confirm::Mismatch::GenerationMismatch => "slot_generation",
+                    confirm::Mismatch::DigestMismatch => "kernel_digest",
+                    confirm::Mismatch::MilestoneMismatch => "milestone",
+                },
+                match e {
+                    confirm::Mismatch::OtherSlot => slot_name(exp.boot_slot),
+                    confirm::Mismatch::StaleEpoch => "AB.META.epoch",
+                    confirm::Mismatch::StaleSeq => "AB.META.seq",
+                    confirm::Mismatch::StaleNonce => "AB.META.boot_nonce",
+                    confirm::Mismatch::VersionMismatch => "manifest.security_version",
+                    confirm::Mismatch::GenerationMismatch => "manifest.slot_generation",
+                    confirm::Mismatch::DigestMismatch => "manifest.kernel_digest",
+                    confirm::Mismatch::MilestoneMismatch => "required_milestone",
+                },
+                slot_name(exp.boot_slot),
+                exp.ab_seq,
+                exp.boot_nonce
             );
+            false
         }
     }
+}
+
+/// The variable's vendor GUID, built from the one definition in
+/// `argus_security::confirm` so the two binaries cannot disagree.
+pub fn confirm_guid() -> Guid {
+    Guid::new(
+        confirm::GUID.d1,
+        confirm::GUID.d2,
+        confirm::GUID.d3,
+        confirm::GUID.d4,
+    )
 }
 
 // ---------------------------------------------------------------------------

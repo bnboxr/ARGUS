@@ -45,6 +45,9 @@ pub const STEP_W6: u8 = 0x16;
 pub const STEP_W7A: u8 = 0x17;
 pub const STEP_W7B: u8 = 0x18;
 pub const STEP_W8: u8 = 0x19;
+/// W9: the stable boot's `seq+1` and fresh handoff nonce
+/// (`spec/boot-confirm-v1.md` §5).
+pub const STEP_W9: u8 = 0x1A;
 /// "written and flushed, read-back not yet done" — `0x80 | step`.
 pub const STEP_UNVERIFIED: u8 = 0x80;
 
@@ -90,6 +93,7 @@ pub fn marker_for(step: Step) -> u8 {
         Step::W6 => STEP_W6,
         Step::W7 => STEP_W7A,
         Step::W8 => STEP_W8,
+        Step::W9 => STEP_W9,
     }
 }
 

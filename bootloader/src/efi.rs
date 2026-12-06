@@ -177,6 +177,52 @@ pub struct BootServices {
     pub set_mem: unsafe extern "efiapi" fn(*mut u8, usize, u8),
 }
 
+/// `EFI_RUNTIME_SERVICES`.
+///
+/// Same rule as `BootServices`: the firmware's table is a flat array of
+/// pointers, so the field order is the specification's member order and every
+/// slot we do not call is declared as `usize` to hold its place. `GetVariable`
+/// is at offset 0x48 and `SetVariable` at 0x58 from the base of the structure
+/// (24-byte header + seven service pointers), which is what
+/// `spec/boot-confirm-v1.md` §7 relies on.
+///
+/// The loader only ever calls `GetVariable`; the kernel — a separate binary,
+/// with its own copy of this layout — is the only writer.
+#[repr(C)]
+pub struct RuntimeServices {
+    pub hdr: TableHeader, // 24 bytes
+    pub get_time: usize,                     // 0x18
+    pub set_time: usize,                     // 0x20
+    pub get_wakeup_time: usize,              // 0x28
+    pub set_wakeup_time: usize,              // 0x30
+    pub set_virtual_address_map: usize,      // 0x38
+    pub convert_pointer: usize,              // 0x40
+    pub get_variable: unsafe extern "efiapi" fn(
+        *const u16,
+        *const Guid,
+        *mut u32,
+        *mut usize,
+        *mut u8,
+    ) -> Status, // 0x48
+    pub get_next_variable_name: usize,       // 0x50
+    pub set_variable: unsafe extern "efiapi" fn(
+        *const u16,
+        *const Guid,
+        u32,
+        usize,
+        *const u8,
+    ) -> Status, // 0x58
+    pub get_next_high_monotonic_count: usize, // 0x60
+    pub reset_system: usize,                 // 0x68
+}
+
+/// `EFI_VARIABLE_NON_VOLATILE`.
+pub const EFI_VARIABLE_NON_VOLATILE: u32 = 0x0000_0001;
+/// `EFI_VARIABLE_BOOT_SERVICE_ACCESS`.
+pub const EFI_VARIABLE_BOOT_SERVICE_ACCESS: u32 = 0x0000_0002;
+/// `EFI_VARIABLE_RUNTIME_ACCESS`.
+pub const EFI_VARIABLE_RUNTIME_ACCESS: u32 = 0x0000_0004;
+
 /// `EFI_MEMORY_DESCRIPTOR` — 40 bytes. `GetMemoryMap` may report a larger
 /// `DescriptorSize`; callers must stride by that value, not by
 /// `size_of::<MemoryDescriptor>()`.

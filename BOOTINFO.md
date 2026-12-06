@@ -1,9 +1,11 @@
-# ARGUS BootInfo — ABI version 1 (frozen)
+# ARGUS BootInfo — ABI version 2 (frozen)
 
 The contract between the ARGUS UEFI loader and the ARGUS kernel. Declared in
 `shared/src/bootinfo.rs`, both sides compiled from that one file.
 
-**Status: frozen at ABI version 1**, 2026-11-08, Phase I milestone 1. Every field
+**Status: frozen at ABI version 2**, 2026-12-06. Version 1 was frozen
+2026-11-08 at Phase I milestone 1; version 2 only appends the `confirm` group at
+the tail (`spec/boot-confirm-v1.md`), so every v1 offset is unchanged. Every field
 below is implemented, filled by the loader, printed by the kernel, and visible in
 `artifacts/boot.log`. The ten groups are the ones `capability-model-v1.md` §5
 requires to exist *before* the kernel phase starts, because none of them can be
@@ -224,16 +226,49 @@ used; it has to be told. This is also the channel every test in this repo reads.
 | `kernel_entry` | 32 | 8 | ELF `e_entry`, so the kernel can check where it thinks it is |
 | `kernel_image_bytes` | 40 | 8 | sum of `p_filesz` actually copied |
 | `system_table` | 7032 | 8 | `EFI_SYSTEM_TABLE *`, for runtime services only |
+| `confirm` | 7040 | 112 | [`BootConfirm`](#11-confirm--the-kernel-written-confirmation-abi-2) — what the kernel must confirm at M1, and the image digest that proves it |
 
-## What v1 deliberately does **not** carry
+### 11. `confirm` — the kernel-written confirmation (ABI 2)
+
+Added by `spec/boot-confirm-v1.md`. It tells the kernel whether to write the
+`ArgusBootConfirm` UEFI variable, and gives it the one digest it can check for
+itself.
+
+| field | offset | bytes | meaning |
+|---|---|---|---|
+| `fmt` | 7040 | 2 | Format of the record the kernel must write. `1` today. Any other value: write nothing. |
+| `expected` | 7042 | 2 | `1` = write the record; `0` = the loader armed no nonce, write nothing. |
+| `slot` | 7044 | 1 | Slot this boot ran: 0 = A, 1 = B. |
+| `milestone` | 7045 | 1 | Milestone the record must name. `1` = M1 today. |
+| `_reserved` | 7046 | 2 | Zero. |
+| `boot_nonce` | 7048 | 8 | Identity of this boot. Never zero when `expected == 1`; bit 63 = "the previous boot did not confirm". |
+| `ab_seq` | 7056 | 8 | `AB.META` `seq` written by the commit that armed `boot_nonce`. |
+| `ab_epoch` | 7064 | 8 | `AB.META` `epoch` at handoff. |
+| `security_version` | 7072 | 8 | From the slot's signed manifest. |
+| `slot_generation` | 7080 | 8 | From the slot's signed manifest. Binds the record to an image, not just a version. |
+| `kernel_digest` | 7088 | 32 | The **signed** digest, echoed. The kernel never recomputes it. |
+| `image_sha256` | 7120 | 32 | SHA-256 over the loaded segments, computed by the loader **after** it copied them: `filesz` bytes each, in program-header order. |
+
+The kernel recomputes `image_sha256` from `segments[]` and refuses to write the
+record if the two differ (`stage=confirm event=skip
+reason=image_digest_mismatch`). That check is the only real proof that the code
+executing is the code the loader verified: the loader hashed memory it had just
+copied, and the kernel hashes the same memory from the inside.
+
+Hashing the file instead would prove nothing about the copy, which is why the
+digest is over `paddr`/`filesz` pairs and not over the ELF.
+
+## What v2 deliberately does **not** carry
 
 * **No rights, no capabilities.** `capability-model-v1.md` §4: "BootInfo nu
   transportă drepturi — doar resurse." The capability table is issued by the
   kernel at `kmain` from a static table.
 * **No page tables, no NX/W^X policy.** The kernel runs on the identity map the
   firmware left behind. Phase II builds its own.
-* **No signatures, no measurements.** Phase I slice 2. When they arrive they go
-  in a *new* ABI version with the header bumped, not bolted on.
+* **No signatures, no measurements.** The manifest's signature stays in
+  `ARGUS.MF`; `confirm.kernel_digest` is an echo of it, not a second copy of the
+  trust chain. TPM measurements, when they arrive, go in a *new* ABI version
+  with the header bumped, not bolted on.
 * **No string paths or filenames.** Everything is physical addresses and lengths.
 
 ## Changing this ABI

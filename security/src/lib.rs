@@ -18,6 +18,8 @@
 //! * [`crc32`] — corruption detection for the two-copy records.
 //! * [`abmeta`] — the `AB.META` v1 record, its §2.4 read rules and the §5
 //!   state machine.
+//! * [`confirm`] — `ArgusBootConfirm`, the kernel-written confirmation record
+//!   (`spec/boot-confirm-v1.md`): codec, the eight match tests and the nonce.
 //!
 //! Not here: key generation, X.509, TPM, enrolment, A/B slot metadata. Slice 2a
 //! covers the signed manifest and the floor; nothing else.
@@ -30,6 +32,7 @@
 
 pub mod abmeta;
 pub mod bigint;
+pub mod confirm;
 pub mod crc32;
 pub mod floor;
 pub mod manifest;

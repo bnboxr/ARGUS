@@ -47,6 +47,7 @@ use core::ptr::{addr_of, addr_of_mut, null_mut};
 use argus_security::abmeta::{self, Step};
 use argus_security::floor;
 use argus_security::manifest::Manifest;
+use argus_security::sha256;
 use argus_shared::bootinfo::{
     self, BootInfo, DebugSerial, FramebufferInfo, LoaderReserved, MemoryRegion,
 };
@@ -81,6 +82,13 @@ const LOADER_VERSION: &str = "0.3.0";
 /// Refuse to load a kernel bigger than this. The real kernel is well under a
 /// megabyte; this bounds what a hostile filesystem can make us allocate.
 const MAX_KERNEL_BYTES: usize = 16 * 1024 * 1024;
+
+/// The milestone the kernel's confirmation record must name
+/// (`spec/boot-confirm-v1.md` §3). M1: the kernel started, validated the
+/// handoff and proved its own image. When Phase II brings the scheduler this
+/// becomes 2 and `argus_security::confirm::MILESTONE_M2` arrives in the same
+/// commit — the loader must never accept a milestone it does not require.
+const REQUIRED_MILESTONE: u8 = argus_security::confirm::MILESTONE_M1;
 
 /// The initrd image, if `build.sh` put one on the volume.
 const INITRD_PATH: &str = "\\INITRD.BIN";
@@ -656,6 +664,17 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
         }
     }
 
+    // ---- stage: the kernel-written confirmation --------------------------
+    // `spec/boot-confirm-v1.md` §4: read `ArgusBootConfirm` after the metadata
+    // and before the slot is verified. The loader only ever reads it — the
+    // kernel is the only writer — and every outcome (absent, unreadable,
+    // corrupt, no boot pending, found) has its own line, so the log cannot
+    // claim the kernel failed to write when the read itself failed.
+    let confirm_record = security::read_confirm(system_table, &mut ser);
+    // The journal of a promotion that already happened. It is part of the
+    // effective floor (`max(floor_file, pending_floor)`), never a prediction.
+    let pending_floor = meta.map(|r| r.meta.pending_floor).unwrap_or(0);
+
     // ---- test hook: force one commit of the power-cut matrix --------------
     // Compiled only with `--cfg argus_test_ab_commit` (see tests/powercut-tests.sh)
     // and inert unless `\ARGUS\ABTEST.CFG` is on the ESP. It exists because the
@@ -708,6 +727,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
             slot,
             regions,
             (li.image_base as u64, li.image_size),
+            pending_floor,
             &mut reserved,
             &mut ser,
         ) {
@@ -749,6 +769,20 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     };
 
     let manifest = loaded.manifest;
+
+    // The eight match tests of §4, in order, now that the signed manifest is
+    // known: rules 5-7 compare against fields only the manifest carries, so
+    // this is the earliest point at which all eight can be evaluated. A match
+    // is what makes the transition commit below a *confirmed* one; a mismatch
+    // is reported with its own event and nothing is accepted.
+    let confirmed = security::match_confirm(
+        confirm_record,
+        meta.as_ref().map(|r| &r.meta),
+        &manifest,
+        REQUIRED_MILESTONE,
+        &mut ser,
+    );
+
     let loader_range = (li.image_base as u64, li.image_size);
     let kernel_buf = loaded.kernel_buf;
     let kernel_len = loaded.kernel_len;
@@ -761,12 +795,13 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     // Everything that had to be true before a commit is true now: the slot has
     // been verified and the handoff below is no longer in doubt. Writes happen
     // here, while boot services still exist.
-    commit_ab_action(
+    let armed = commit_ab_action(
         bs,
         volume,
         meta,
         action,
         &manifest,
+        confirmed,
         &mut ser,
     );
 
@@ -805,6 +840,35 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     }
 
     copy_segments(file, &image, &mut ser);
+
+    // `image_sha256`: SHA-256 over the segments as they now sit in memory —
+    // `filesz` bytes each, in program-header order. The kernel recomputes
+    // exactly this at M1, which is the only real proof that the code executing
+    // is the code the manifest covered. Hashing the file instead would prove
+    // nothing about the copy.
+    let mut hasher = sha256::Sha256::new();
+    let mut hashed_bytes = 0u64;
+    for i in 0..image.segment_count {
+        let seg = image.segments[i];
+        if seg.filesz == 0 {
+            continue;
+        }
+        // SAFETY: the loader copied `filesz` bytes to `seg.paddr` a moment ago,
+        // from a file it has already authenticated, into pages the firmware
+        // marked usable; the range is mapped and owned by us.
+        let bytes =
+            unsafe { core::slice::from_raw_parts(seg.paddr as *const u8, seg.filesz as usize) };
+        hasher.update(bytes);
+        hashed_bytes += seg.filesz;
+    }
+    let image_sha256 = hasher.finalize();
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=bootinfo event=image_hashed segments={} bytes={} sha256={} source=copied_memory",
+        image.segment_count,
+        hashed_bytes,
+        security::Hex(&image_sha256)
+    );
 
     // ---- stage: BootInfo ------------------------------------------------
     let kernel_phys_start = image.segments[..image.segment_count]
@@ -855,6 +919,42 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
         baud: 115200,
     };
     bi.system_table = system_table as u64;
+
+    // The confirmation the kernel must write, and the digest that proves it is
+    // running the image the loader verified. `expected` is 1 only when a nonce
+    // was armed durably in this handoff's commit: without that there is nothing
+    // for the kernel to echo, and it must write nothing.
+    bi.confirm = bootinfo::BootConfirm::ZERO;
+    if let Some(a) = armed {
+        let epoch = meta.map(|r| r.meta.epoch).unwrap_or(1);
+        bi.confirm = bootinfo::BootConfirm {
+            fmt: 1,
+            expected: 1,
+            slot: manifest.slot,
+            milestone: REQUIRED_MILESTONE,
+            _reserved: 0,
+            boot_nonce: a.nonce,
+            ab_seq: a.seq,
+            ab_epoch: epoch,
+            security_version: manifest.security_version,
+            slot_generation: manifest.slot_generation,
+            kernel_digest: manifest.kernel_digest,
+            image_sha256,
+        };
+    }
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=bootinfo field=confirm expected={} fmt={} slot={} milestone={} ab_seq={} ab_epoch={} security_version={} slot_generation={} nonce=0x{:016x}",
+        bi.confirm.expected,
+        bi.confirm.fmt,
+        security::slot_name(bi.confirm.slot),
+        bi.confirm.milestone,
+        bi.confirm.ab_seq,
+        bi.confirm.ab_epoch,
+        bi.confirm.security_version,
+        bi.confirm.slot_generation,
+        bi.confirm.boot_nonce
+    );
 
     let mut flags = 0u32;
     if clamped {
@@ -931,7 +1031,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     // ---- stage: floor and confirmation ----------------------------------
     // Writes must happen while boot services still exist, and must happen after
     // every check has passed: a refused boot changes nothing on disk.
-    security::commit_boot_state(bs, volume, &loaded.boot_state, &manifest, floor_now, &mut ser);
+    security::commit_boot_state(&loaded.boot_state, floor_now, &mut ser);
 
     // ---- stage: boot manager screen --------------------------------------
     // The EMBER menu is what a normal boot shows: it is drawn with no file to
@@ -2192,14 +2292,27 @@ fn find_boot_volume(
 /// What the metadata says has to be committed once the slot has verified.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AbAction {
-    /// Nothing to write (a stable boot with no nonce pending).
+    /// Nothing to write.
     None,
     /// First boot: write W0 and make this slot STABLE.
     Bootstrap,
     /// Count an attempt (W2/W3/W4) and hand over the candidate.
     ConsumeAttempt,
-    /// A stable boot: only a stale `boot_nonce` would need clearing.
+    /// A stable boot: W9 — `seq+1` and a fresh handoff nonce, so the kernel
+    /// always has something to confirm.
     StableBoot,
+}
+
+/// The nonce this handoff armed, and the `seq` of the commit that carries it.
+///
+/// `None` means nothing was armed — the write failed, or the state had no
+/// handoff to account for — and then `BootInfo.confirm.expected` is 0 and the
+/// kernel writes no record (`spec/boot-confirm-v1.md` §3 step 2, §5 "Dacă W9
+/// eșuează").
+#[derive(Clone, Copy)]
+struct Armed {
+    seq: u64,
+    nonce: u64,
 }
 
 /// A slot that has passed every check, with the kernel already in memory.
@@ -2224,6 +2337,7 @@ fn verify_and_load(
     slot: u8,
     regions: &[MemoryRegion],
     loader_range: (u64, u64),
+    pending_floor: u64,
     reserved: &mut Reservations,
     ser: &mut Serial,
 ) -> Result<Loaded, &'static str> {
@@ -2232,7 +2346,7 @@ fn verify_and_load(
         Err(r) => return Err(r.code),
     };
 
-    let boot_state = match security::enforce_rollback(bs, volume, &manifest, ser) {
+    let boot_state = match security::enforce_rollback(bs, volume, &manifest, pending_floor, ser) {
         Ok(s) => s,
         Err(r) => return Err(r.code),
     };
@@ -2318,18 +2432,39 @@ fn commit_ab_action(
     meta: Option<abmeta::ReadResult>,
     action: AbAction,
     manifest: &Manifest,
+    confirmed: bool,
     ser: &mut Serial,
-) {
+) -> Option<Armed> {
+    // §2: a fresh nonce at every handoff. Uniqueness comes from `seq_next`;
+    // `rdtsc` is there because after T15 `epoch` returns to 1, so a nonce
+    // deterministic in `(epoch, seq)` would repeat across the machine's lives
+    // and an old confirmation could match. Bit 63 is the one-bit "the previous
+    // boot did not confirm" counter `E_AB_STABLE_FAILING` needs.
+    let arm = |epoch: u64, seq_next: u64, prev_unconfirmed: bool| Armed {
+        seq: seq_next,
+        nonce: argus_security::confirm::boot_nonce(
+            epoch,
+            seq_next,
+            read_tsc(),
+            prev_unconfirmed,
+        ),
+    };
+
     match action {
-        AbAction::None => {}
+        AbAction::None => None,
         AbAction::Bootstrap => {
-            let rec = ab::bootstrap_record(
+            let mut rec = ab::bootstrap_record(
                 manifest.slot,
                 manifest.security_version,
                 manifest.slot_generation,
                 manifest.manifest_version,
                 manifest.kernel_digest,
             );
+            // A bootstrap is a handoff like any other: it arms the nonce the
+            // kernel's confirmation will echo, so the very next boot has
+            // something to match.
+            let armed = arm(rec.epoch, rec.seq, false);
+            rec.boot_nonce = armed.nonce;
             match ab::bootstrap(bs, volume, &rec, ser) {
                 Ok(()) => {
                     let _ = writeln!(
@@ -2339,6 +2474,7 @@ fn commit_ab_action(
                         rec.seq
                     );
                     ab::mark(STEP_LOGGED | ab::STEP_W0_A);
+                    Some(armed)
                 }
                 Err(code) => {
                     // The slot itself is verified, so the boot continues; what
@@ -2349,13 +2485,14 @@ fn commit_ab_action(
                         "[ARGUS-AB] stage=meta event=bootstrap_failed code={} detail=\"booting the verified slot anyway; the next boot will bootstrap again\"",
                         code
                     );
+                    None
                 }
             }
         }
         AbAction::ConsumeAttempt => {
             let r = match meta {
                 Some(r) => r,
-                None => return,
+                None => return None,
             };
             let attempt = match abmeta::next_attempt(&r.meta) {
                 Ok(a) => a,
@@ -2366,14 +2503,19 @@ fn commit_ab_action(
                         code,
                         abmeta::state::name(r.meta.state)
                     );
-                    return;
+                    return None;
                 }
             };
             let mut next = r.meta;
             next.seq = r.meta.seq.wrapping_add(1);
             // Fresh per boot, written durably in the same commit that counts
             // the attempt, and the value a kernel confirmation has to echo.
-            next.boot_nonce = next.seq;
+            let armed = arm(
+                next.epoch,
+                next.seq,
+                r.meta.boot_nonce != 0 && !confirmed,
+            );
+            next.boot_nonce = armed.nonce;
             next.attempts_used = attempt;
             next.state = abmeta::state::CANDIDATE_TRYING;
             let step = match attempt {
@@ -2399,6 +2541,7 @@ fn commit_ab_action(
                         next.seq
                     );
                     ab::mark(STEP_LOGGED | ab::marker_for(step));
+                    Some(armed)
                 }
                 Err(code) => {
                     // §6.2: an attempt is counted if and only if the handoff
@@ -2421,15 +2564,52 @@ fn commit_ab_action(
             }
         }
         AbAction::StableBoot => {
-            // T16: a stable boot clears a nonce left over from an earlier
-            // attempt. With nothing pending there is nothing to write, and a
-            // boot that writes nothing cannot be damaged by a power cut.
-            if let Some(r) = meta {
-                if r.meta.boot_nonce != 0 {
-                    let mut next = r.meta;
-                    next.seq = r.meta.seq.wrapping_add(1);
-                    next.boot_nonce = 0;
-                    let _ = ab::commit(bs, volume, &r, &next, Step::W8, ser);
+            // T16 (W9): `seq+1` and a fresh nonce, every stable boot. This is
+            // the write that gives the kernel something to confirm, and the
+            // commit that makes the *previous* confirmation stale — which is
+            // why accepting one never needs a second write to consume it.
+            //
+            // Bit 63 records whether the previous boot's nonce was confirmed by
+            // a kernel this time. A power cut between W9 and the handoff leaves
+            // an unconsumed nonce, which is one honest non-confirmation; that
+            // is why `E_AB_STABLE_FAILING` asks for two in a row.
+            let r = match meta {
+                Some(r) => r,
+                None => return None,
+            };
+            let mut next = r.meta;
+            next.seq = r.meta.seq.wrapping_add(1);
+            let armed = arm(
+                next.epoch,
+                next.seq,
+                r.meta.boot_nonce != 0 && !confirmed,
+            );
+            next.boot_nonce = armed.nonce;
+            match ab::commit(bs, volume, &r, &next, Step::W9, ser) {
+                Ok(_) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=state event=transition from={} to={} trigger=stable_boot step=W9 seq={} nonce=0x{:016x} prev_confirmed={}",
+                        abmeta::state::name(r.meta.state),
+                        abmeta::state::name(next.state),
+                        next.seq,
+                        next.boot_nonce,
+                        confirmed as u8
+                    );
+                    ab::mark(STEP_LOGGED | ab::STEP_W9);
+                    Some(armed)
+                }
+                Err(code) => {
+                    // §5: the boot continues. Refusing a verified image because
+                    // a metadata write failed would be worse than the missing
+                    // record; the next boot sees an old nonce with no match and
+                    // counts one non-confirmation, honestly.
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=confirm event=nonce_not_armed code={} detail=\"the boot continues; the kernel is told to write nothing\"",
+                        code
+                    );
+                    None
                 }
             }
         }

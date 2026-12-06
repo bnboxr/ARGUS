@@ -16,9 +16,16 @@
 #   the image it was given, and misleadingly for the change you just made.
 #   Always: ./build.sh && ./run.sh, and look at build.sh's exit status first.
 #
-# The image is attached read-write on purpose: the loader writes \ARGUS\CONFIRM
-# before handoff and may raise \ARGUS\FLOOR on a later boot. Booting a copy is
-# what the tests do, so they never depend on the state a previous boot left.
+# The image is attached read-write on purpose: the loader commits \ARGUS\AB.META
+# at every handoff and may raise \ARGUS\FLOOR. Booting a copy is what the tests
+# do, so they never depend on the state a previous boot left.
+#
+# The firmware's variable store is KEPT across runs, and that is not an
+# optimisation: the kernel writes the ArgusBootConfirm record into NVRAM
+# (spec/boot-confirm-v1.md), and the *next* boot's loader reads it back. A
+# throwaway copy per run would wipe the only proof the channel exists, which is
+# exactly what happened before this was fixed. Delete $ARGUS_VARS, or set
+# ARGUS_VARS_RESET=1, to start from a factory varstore.
 #
 # Exit status — this is the point of the script:
 #   0   the kernel printed its own banner, verified the BootInfo checksum, and
@@ -36,7 +43,11 @@
 #                  menu hold), so the 12 s this used to allow was no longer
 #                  enough for the boot to reach its halt marker.
 #   OVMF_CODE      firmware code blob
-#   OVMF_VARS      firmware variable store (copied before use, never modified)
+#   OVMF_VARS      firmware variable store (the system file is never modified)
+#   ARGUS_VARS     the persistent copy actually booted from
+#                  (default artifacts/OVMF_VARS.run.fd). It survives runs so the
+#                  kernel-written confirmation record survives too.
+#   ARGUS_VARS_RESET=1  re-copy OVMF_VARS over ARGUS_VARS before booting
 #   QEMU           qemu binary (default qemu-system-x86_64)
 #   QEMU_DRIVE_IF  QEMU -drive interface for the disk (default virtio; ide, sata,
 #                  nvme and usb are the other values worth testing)
@@ -72,13 +83,22 @@ command -v "$QEMU" >/dev/null 2>&1 || die "$QEMU not found. Install qemu-system-
 
 mkdir -p "$ARTIFACTS" "$(dirname "$LOG")"
 
-# OVMF writes to its variable store, so give it a throwaway copy each run.
-# The system file is never touched, which keeps runs reproducible.
-VARS_COPY="$ARTIFACTS/OVMF_VARS.run.fd"
-cp "$OVMF_VARS" "$VARS_COPY"
+# OVMF writes to its variable store, so it is never given the system file. It is
+# given ONE persistent copy, kept across runs: NVRAM is where the kernel writes
+# the boot confirmation, and the next boot's loader has to read it back. A fresh
+# copy per run (what this script used to do) makes the channel unprovable.
+VARS_COPY="${ARGUS_VARS:-$ARTIFACTS/OVMF_VARS.run.fd}"
+mkdir -p "$(dirname "$VARS_COPY")"
+if [ "${ARGUS_VARS_RESET:-0}" = "1" ] || [ ! -f "$VARS_COPY" ] \
+    || [ "$(stat -c%s "$VARS_COPY")" != "$(stat -c%s "$OVMF_VARS")" ]; then
+    cp "$OVMF_VARS" "$VARS_COPY"
+    VARS_NOTE="fresh from $OVMF_VARS"
+else
+    VARS_NOTE="kept from the previous run: NVRAM (ArgusBootConfirm) survives"
+fi
 
 say "firmware: $OVMF_CODE"
-say "vars:     $OVMF_VARS -> $VARS_COPY"
+say "vars:     $VARS_COPY ($VARS_NOTE)"
 say "image:    $IMG  (mtime $(date -u -r "$IMG" +%Y-%m-%dT%H:%M:%SZ), built, not rebuilt)"
 if [ -f "$DIST/ARGUS.MF" ]; then
     say "manifest: $DIST/ARGUS.MF  ($(stat -c%s "$DIST/ARGUS.MF") bytes, signed on the host)"
@@ -187,14 +207,18 @@ require "[ARGUS-LOADER] stage=manifest event=key"
 require "[ARGUS-LOADER] stage=manifest event=signature result=VALID"
 require "[ARGUS-LOADER] stage=manifest event=verified result=ACCEPT"
 require "[ARGUS-LOADER] stage=floor event=enforced"
-require "[ARGUS-LOADER] stage=confirm event="
 require "[ARGUS-LOADER] stage=config result=MATCH"
 require "[ARGUS-LOADER] stage=kernel-digest result=MATCH"
 require "[ARGUS-LOADER] stage=initrd-digest result=MATCH"
-require_one "[ARGUS-LOADER] stage=floor outcome" \
-    "[ARGUS-LOADER] stage=floor event=stable" \
-    "[ARGUS-LOADER] stage=floor event=raised"
-require "[ARGUS-LOADER] stage=confirm event=pending"
+# The loader raises nothing on its own word any more: the floor moves only from
+# AB.META's pending_floor journal, which a kernel confirmation caused.
+require "[ARGUS-LOADER] stage=floor event=stable"
+
+# The kernel-written confirmation channel (spec/boot-confirm-v1.md). The loader
+# reads the variable before it verifies the slot; the kernel writes it at M1.
+require "[ARGUS-AB] stage=confirm event="
+require "[ARGUS-LOADER] stage=bootinfo field=confirm"
+require "[ARGUS-LOADER] stage=bootinfo event=image_hashed"
 
 # The ordered trace the loader is responsible for.
 require "[ARGUS-LOADER] stage=banner event=start"
@@ -226,6 +250,12 @@ require "[ARGUS-KERNEL] stage=bootinfo field=kernel_phys"
 require "[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[0]"
 require "[ARGUS-KERNEL] stage=bootinfo field=boot_slot"
 require "[ARGUS-KERNEL] stage=bootinfo field=debug_serial"
+require "[ARGUS-KERNEL] stage=bootinfo field=confirm"
+# The kernel re-hashes its own image and only then writes the record: both lines
+# are the proof, and `event=skip`/`event=failed` never counts as one.
+require "[ARGUS-KERNEL] stage=confirm event=image_digest_ok"
+require "[ARGUS-KERNEL] stage=ready milestone=M1"
+require "[ARGUS-KERNEL] stage=confirm event=written"
 require "[ARGUS-KERNEL] stage=halt event=boot_proven"
 
 # A refusal anywhere in the security chain is a failed run, whatever else the
@@ -236,6 +266,8 @@ forbid "result=REFUSED"
 # A kernel that refused BootInfo must never be reported as a proven boot.
 forbid "[ARGUS-KERNEL] stage=bootinfo event=fail"
 forbid "[ARGUS-KERNEL] stage=halt event=refused"
+forbid "[ARGUS-KERNEL] stage=confirm event=failed"
+forbid "[ARGUS-KERNEL] stage=confirm event=skip"
 
 # --- timing -----------------------------------------------------------------
 g() { awk -F= -v k="$1" '$1==k{print $2}' "$MARKERS" | head -1; }

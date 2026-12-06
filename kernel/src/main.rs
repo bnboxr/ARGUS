@@ -27,13 +27,86 @@
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
+use argus_security::confirm;
+use argus_security::sha256;
 use argus_shared::bootinfo::{self, memory_type, BootInfo};
 use argus_shared::fbcon::{RGB_DIM, RGB_OK};
 use argus_shared::screen;
 use argus_shared::serial::{Serial, COM1};
 
 /// Version of the kernel side, printed in the banner.
-const KERNEL_VERSION: &str = "0.2.0";
+const KERNEL_VERSION: &str = "0.3.0";
+
+/// The milestone this kernel reaches: `spec/boot-confirm-v1.md` §3 step 5.
+///
+/// Defined honestly for today's code — there is no scheduler, no thread, and
+/// nothing here claims one. M1 means exactly "the kernel started, validated the
+/// handoff and proved its own image". When Phase II brings the scheduler this
+/// becomes 2, and the loader's `REQUIRED_MILESTONE` moves in the same commit.
+const MILESTONE: u8 = confirm::MILESTONE_M1;
+
+// ---------------------------------------------------------------------------
+// `EFI_RUNTIME_SERVICES`, only as far as `SetVariable`.
+//
+// The kernel cannot borrow the loader's bindings (separate binary, and the
+// loader's crate is a UEFI application), so the layout is declared here once
+// more. It is the same specification layout: 24-byte header, seven service
+// pointers, `GetVariable` at 0x48, `SetVariable` at 0x58.
+//
+// Phase II constraint, recorded now: this kernel runs on the identity map and
+// never calls `SetVirtualAddressMap`. When virtual memory arrives, either call
+// it before the first `RuntimeServices` use or keep the runtime region
+// identity-mapped — otherwise `SetVariable` faults.
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct TableHeader {
+    signature: u64,
+    revision: u32,
+    header_size: u32,
+    crc32: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct RuntimeServices {
+    hdr: TableHeader,
+    get_time: usize,
+    set_time: usize,
+    get_wakeup_time: usize,
+    set_wakeup_time: usize,
+    set_virtual_address_map: usize,
+    convert_pointer: usize,
+    get_variable: usize,
+    get_next_variable_name: usize,
+    set_variable: unsafe extern "efiapi" fn(*const u16, *const Guid, u32, usize, *const u8) -> usize,
+}
+
+#[repr(C)]
+struct SystemTable {
+    hdr: TableHeader,
+    firmware_vendor: *mut u16,
+    firmware_revision: u32,
+    console_in_handle: *mut core::ffi::c_void,
+    con_in: *mut core::ffi::c_void,
+    console_out_handle: *mut core::ffi::c_void,
+    con_out: *mut core::ffi::c_void,
+    standard_error_handle: *mut core::ffi::c_void,
+    std_err: *mut core::ffi::c_void,
+    runtime_services: *mut RuntimeServices,
+}
+
+/// `EFI_GUID`, the same 16-byte wire layout the loader uses.
+#[repr(C)]
+struct Guid {
+    d1: u32,
+    d2: u16,
+    d3: u16,
+    d4: [u8; 8],
+}
+
+const EFI_SUCCESS: usize = 0;
+const EFI_INVALID_PARAMETER: usize = 0x8000_0000_0000_0002;
 
 /// The first 8 bytes `build.sh` writes into `INITRD.BIN`. Finding these at
 /// `initrd_phys` proves the loader really copied the file there, rather than
@@ -417,6 +490,23 @@ pub extern "C" fn kmain(bootinfo: *const BootInfo) -> ! {
         bi.system_table
     );
 
+    // ---- field 11: the confirmation the loader expects -------------------
+    let cf = bi.confirm;
+    let _ = writeln!(
+        ser,
+        "[ARGUS-KERNEL] stage=bootinfo field=confirm expected={} fmt={} slot={} milestone={} ab_seq={} ab_epoch={} security_version={} slot_generation={} nonce=0x{:016x} image_sha256={}",
+        cf.expected,
+        cf.fmt,
+        cf.slot,
+        cf.milestone,
+        cf.ab_seq,
+        cf.ab_epoch,
+        cf.security_version,
+        cf.slot_generation,
+        cf.boot_nonce,
+        Hex(&cf.image_sha256)
+    );
+
     // ---- prove we are where we think we are ------------------------------
     // `_start` is the first byte of the first PT_LOAD segment. If the loader
     // put us there, the address of `_start` equals that segment's paddr.
@@ -466,6 +556,9 @@ pub extern "C" fn kmain(bootinfo: *const BootInfo) -> ! {
         }
     }
 
+    // ---- the kernel-written confirmation (spec/boot-confirm-v1.md §3) ----
+    confirm_boot(&bi, &mut ser);
+
     let _ = writeln!(ser, "[ARGUS-KERNEL] stage=halt event=ready state=loop_hlt");
     let _ = writeln!(
         ser,
@@ -474,6 +567,286 @@ pub extern "C" fn kmain(bootinfo: *const BootInfo) -> ! {
     );
 
     halt()
+}
+
+/// M1, and the one write this kernel makes.
+///
+/// The order is the specification's and it is load-bearing:
+///
+/// 1. `BootInfo` was validated above (magic, ABI, size, checksum, flags).
+/// 2. `confirm.expected == 1` and `confirm.boot_nonce != 0`, else nothing.
+/// 3. rebuild our own reservation list and print it — the kernel, not the
+///    loader, says which ranges it owns.
+/// 4. re-hash our own image from the segments and compare it with the loader's
+///    `image_sha256`. This is the only real proof that the code running is the
+///    code the loader verified; if it does not hold, no record is written.
+/// 5. print M1, then write the variable.
+fn confirm_boot(bi: &BootInfo, ser: &mut Serial) {
+    let c = bi.confirm;
+    if c.expected != 1 || c.boot_nonce == 0 {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-KERNEL] stage=confirm event=skip reason=not_expected expected={} nonce=0x{:016x}",
+            c.expected, c.boot_nonce
+        );
+        return;
+    }
+    if c.fmt != confirm::FMT {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-KERNEL] stage=confirm event=skip reason=unknown_fmt fmt={} expected_fmt={}",
+            c.fmt,
+            confirm::FMT
+        );
+        return;
+    }
+
+    // ---- our own reservation list ---------------------------------------
+    let mut count = 0usize;
+    let seg_count = (bi.segment_count as usize).min(bootinfo::MAX_SEGMENTS);
+    for i in 0..seg_count {
+        let seg = bi.segments[i];
+        if seg.memsz == 0 {
+            continue;
+        }
+        let _ = writeln!(
+            ser,
+            "[ARGUS-KERNEL] stage=confirm event=reserved index={} kind=kernel_segment start=0x{:x} len=0x{:x} end=0x{:x}",
+            count,
+            seg.paddr,
+            seg.memsz,
+            seg.paddr + seg.memsz
+        );
+        count += 1;
+    }
+    let _ = writeln!(
+        ser,
+        "[ARGUS-KERNEL] stage=confirm event=reserved index={} kind=kernel_image start=0x{:x} len=0x{:x} end=0x{:x}",
+        count,
+        bi.kernel_phys_start,
+        bi.kernel_phys_len,
+        bi.kernel_phys_start + bi.kernel_phys_len
+    );
+    count += 1;
+    let bootinfo_start = bi as *const BootInfo as u64;
+    let _ = writeln!(
+        ser,
+        "[ARGUS-KERNEL] stage=confirm event=reserved index={} kind=bootinfo start=0x{:x} len=0x{:x} end=0x{:x}",
+        count,
+        bootinfo_start,
+        core::mem::size_of::<BootInfo>() as u64,
+        bootinfo_start + core::mem::size_of::<BootInfo>() as u64
+    );
+    count += 1;
+    for i in 0..(bi.loader_reserved_count as usize).min(bootinfo::MAX_LOADER_RESERVED) {
+        let r = bi.loader_reserved[i];
+        let _ = writeln!(
+            ser,
+            "[ARGUS-KERNEL] stage=confirm event=reserved index={} kind={} start=0x{:x} len=0x{:x} end=0x{:x}",
+            count,
+            bootinfo::reservation_kind::name(r.kind),
+            r.start,
+            r.len,
+            r.start + r.len
+        );
+        count += 1;
+    }
+    let _ = writeln!(ser, "[ARGUS-KERNEL] stage=confirm event=reserved count={}", count);
+
+    // ---- re-hash our own image ------------------------------------------
+    let mut hasher = sha256::Sha256::new();
+    let mut hashed = 0u64;
+    for i in 0..seg_count {
+        let seg = bi.segments[i];
+        if seg.filesz == 0 {
+            continue;
+        }
+        // SAFETY: `seg.paddr` is where the loader copied `filesz` bytes of this
+        // image, the memory is identity-mapped and it is ours; we read exactly
+        // the bytes the loader says it wrote there.
+        let bytes =
+            unsafe { core::slice::from_raw_parts(seg.paddr as *const u8, seg.filesz as usize) };
+        hasher.update(bytes);
+        hashed += seg.filesz;
+    }
+    let computed = hasher.finalize();
+    if computed != c.image_sha256 {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-KERNEL] stage=confirm event=skip reason=image_digest_mismatch computed={} loader={} bytes={}",
+            Hex(&computed),
+            Hex(&c.image_sha256),
+            hashed
+        );
+        return;
+    }
+    let _ = writeln!(
+        ser,
+        "[ARGUS-KERNEL] stage=confirm event=image_digest_ok sha256={} bytes={} segments={} source=own_memory",
+        Hex(&computed),
+        hashed,
+        seg_count
+    );
+
+    // ---- M1, on the wire before the write -------------------------------
+    let _ = writeln!(
+        ser,
+        "[ARGUS-KERNEL] stage=ready milestone=M{} slot={} security_version={} ab_seq={} nonce=0x{:016x}",
+        MILESTONE,
+        if c.slot == 1 { "B" } else { "A" },
+        c.security_version,
+        c.ab_seq,
+        c.boot_nonce
+    );
+
+    // ---- the record ------------------------------------------------------
+    let rec = confirm::Record {
+        slot: c.slot,
+        milestone: MILESTONE,
+        boot_nonce: c.boot_nonce,
+        ab_seq: c.ab_seq,
+        ab_epoch: c.ab_epoch,
+        security_version: c.security_version,
+        slot_generation: c.slot_generation,
+        kernel_digest: c.kernel_digest,
+    };
+    let bytes = confirm::encode(&rec);
+    let guid = Guid {
+        d1: confirm::GUID.d1,
+        d2: confirm::GUID.d2,
+        d3: confirm::GUID.d3,
+        d4: confirm::GUID.d4,
+    };
+
+    match set_variable(bi.system_table, &guid, &bytes) {
+        Ok(status) if status == EFI_SUCCESS => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-KERNEL] stage=confirm event=written slot={} security_version={} ab_seq={} nonce=0x{:016x} milestone={} bytes={} status=0x{:x}",
+                if rec.slot == 1 { "B" } else { "A" },
+                rec.security_version,
+                rec.ab_seq,
+                rec.boot_nonce,
+                rec.milestone,
+                bytes.len(),
+                status
+            );
+        }
+        Ok(status) if status == EFI_INVALID_PARAMETER => {
+            // The variable already exists with different attributes or size.
+            // Exactly one delete, then exactly one rewrite — never a loop.
+            let _ = writeln!(
+                ser,
+                "[ARGUS-KERNEL] stage=confirm event=delete_required status=0x{:x} detail=\"pre-existing variable with different attributes or size\"",
+                status
+            );
+            let deleted = set_variable_delete(bi.system_table, &guid);
+            let _ = writeln!(
+                ser,
+                "[ARGUS-KERNEL] stage=confirm event=deleted status=0x{:x}",
+                deleted
+            );
+            let again = set_variable(bi.system_table, &guid, &bytes);
+            match again {
+                Ok(s) if s == EFI_SUCCESS => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-KERNEL] stage=confirm event=rewritten_after_delete slot={} ab_seq={} nonce=0x{:016x} bytes={} status=0x{:x}",
+                        if rec.slot == 1 { "B" } else { "A" },
+                        rec.ab_seq,
+                        rec.boot_nonce,
+                        bytes.len(),
+                        s
+                    );
+                }
+                Ok(s) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-KERNEL] stage=confirm event=failed status=0x{:x} detail=\"rewrite after delete failed\"",
+                        s
+                    );
+                }
+                Err(()) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-KERNEL] stage=confirm event=failed status=no_runtime_services"
+                    );
+                }
+            }
+        }
+        Ok(status) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-KERNEL] stage=confirm event=failed status=0x{:x}",
+                status
+            );
+        }
+        Err(()) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-KERNEL] stage=confirm event=failed status=no_runtime_services detail=\"BootInfo.system_table or its runtime services are null\""
+            );
+        }
+    }
+}
+
+/// `RuntimeServices.SetVariable`, or `Err(())` when the table is not there.
+fn set_variable(system_table: u64, guid: &Guid, data: &[u8]) -> Result<usize, ()> {
+    let rt = runtime_services(system_table)?;
+    let name = confirm::NAME_NUL;
+    // SAFETY: `rt` is the firmware's runtime services table, which stays valid
+    // after `ExitBootServices`; `name` and `guid` outlive the call; `data` is a
+    // 96-byte array in this frame. Attributes are the fixed
+    // `NV | BS | RT` the specification requires to never change.
+    let status = unsafe {
+        (rt.set_variable)(
+            name.as_ptr(),
+            guid,
+            confirm::ATTRIBUTES,
+            data.len(),
+            data.as_ptr(),
+        )
+    };
+    Ok(status)
+}
+
+/// `SetVariable` with `DataSize = 0` and no data buffer: delete.
+fn set_variable_delete(system_table: u64, guid: &Guid) -> usize {
+    let rt = match runtime_services(system_table) {
+        Ok(rt) => rt,
+        Err(()) => return usize::MAX,
+    };
+    let name = confirm::NAME_NUL;
+    // SAFETY: as above; a null data pointer with `DataSize == 0` is the
+    // specification's delete form.
+    unsafe { (rt.set_variable)(name.as_ptr(), guid, confirm::ATTRIBUTES, 0, core::ptr::null()) }
+}
+
+fn runtime_services(system_table: u64) -> Result<&'static RuntimeServices, ()> {
+    if system_table == 0 {
+        return Err(());
+    }
+    // SAFETY: the loader took this pointer from the firmware's system table and
+    // put it in BootInfo, whose checksum we verified; the table outlives the
+    // handoff and is only read here.
+    let st = unsafe { &*(system_table as *const SystemTable) };
+    if st.runtime_services.is_null() {
+        return Err(());
+    }
+    // SAFETY: non-null and firmware-owned, as above.
+    Ok(unsafe { &*st.runtime_services })
+}
+
+/// Lowercase hex, without allocating.
+struct Hex<'a>(&'a [u8]);
+
+impl core::fmt::Display for Hex<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        for b in self.0 {
+            write!(f, "{:02x}", b)?;
+        }
+        Ok(())
+    }
 }
 
 extern "C" {

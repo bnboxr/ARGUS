@@ -31,12 +31,17 @@
 ///   memory map with `uefi_attribs` + `map_desc_size`/`map_key`, ACPI RSDP,
 ///   framebuffer, initrd, kernel physical placement, loader reservations,
 ///   boot slot/reason, debug serial.
-pub const ABI_VERSION: u32 = 1;
+/// * `2` — Phase I slice 4. Added `confirm` at the tail: the kernel-written
+///   `ArgusBootConfirm` record's expectations, plus `image_sha256` so the kernel
+///   can prove the image it is executing is the one the loader verified
+///   (`spec/boot-confirm-v1.md` §3). Nothing was reordered, so the v1 offsets
+///   are unchanged; the magic moved with the version.
+pub const ABI_VERSION: u32 = 2;
 
 /// Magic value guarding against a garbage or NULL pointer.
 ///
 /// ASCII `ARGUS` in the high bytes, then the ABI version it was built for.
-pub const BOOTINFO_MAGIC: u64 = 0x4152_4755_5300_0001; // "ARGUS" + 0x0001
+pub const BOOTINFO_MAGIC: u64 = 0x4152_4755_5300_0002; // "ARGUS" + 0x0002
 
 /// Maximum number of `PT_LOAD` segments the loader will accept in a kernel.
 /// Chosen small on purpose: a kernel image with more than 8 loadable segments
@@ -324,6 +329,61 @@ impl DebugSerial {
     };
 }
 
+/// What the loader expects the kernel to confirm, and the proof it can check.
+///
+/// `spec/boot-confirm-v1.md` §3. The kernel re-hashes its own image, compares it
+/// with `image_sha256`, and only then writes the `ArgusBootConfirm` variable
+/// with the fields below echoed. A zeroed structure with `expected == 0` means
+/// "the loader could not arm a nonce, write nothing".
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BootConfirm {
+    /// Format of the record the kernel must write. 1 today; the kernel refuses
+    /// a format it does not know rather than guessing.
+    pub fmt: u16,
+    /// 1 = the kernel must write the record; 0 = nothing to confirm.
+    pub expected: u16,
+    /// Slot the boot ran: 0 = A, 1 = B.
+    pub slot: u8,
+    /// Milestone the record must name. 1 = M1 today.
+    pub milestone: u8,
+    pub _reserved: u16,
+    /// Identity of this boot; never zero when `expected == 1`.
+    pub boot_nonce: u64,
+    /// `AB.META` `seq` written by the commit that armed `boot_nonce`.
+    pub ab_seq: u64,
+    /// `AB.META` `epoch` at handoff.
+    pub ab_epoch: u64,
+    /// `security_version` from the slot's signed manifest.
+    pub security_version: u64,
+    /// `slot_generation` from the slot's signed manifest.
+    pub slot_generation: u64,
+    /// The **signed** digest, echoed. The kernel never recomputes this one.
+    pub kernel_digest: [u8; 32],
+    /// SHA-256 over the loaded segments, computed by the loader *after* it
+    /// copied them: `filesz` bytes each, in program-header order. The kernel
+    /// recomputes exactly this over the same memory and refuses to write the
+    /// record if the two differ.
+    pub image_sha256: [u8; 32],
+}
+
+impl BootConfirm {
+    pub const ZERO: BootConfirm = BootConfirm {
+        fmt: 0,
+        expected: 0,
+        slot: 0,
+        milestone: 0,
+        _reserved: 0,
+        boot_nonce: 0,
+        ab_seq: 0,
+        ab_epoch: 0,
+        security_version: 0,
+        slot_generation: 0,
+        kernel_digest: [0u8; 32],
+        image_sha256: [0u8; 32],
+    };
+}
+
 /// Everything the loader hands the kernel.
 ///
 /// Field-by-field documentation lives in `BOOTINFO.md`; the short comments
@@ -410,6 +470,10 @@ pub struct BootInfo {
 
     /// `EFI_SYSTEM_TABLE *`, for runtime services calls after handoff.
     pub system_table: u64,
+
+    /// What the kernel must confirm at M1, and the image digest that proves it
+    /// is the one the loader verified. Added in ABI 2.
+    pub confirm: BootConfirm,
 }
 
 impl BootInfo {
@@ -449,6 +513,7 @@ impl BootInfo {
         boot_reason: 0,
         debug_serial: DebugSerial::ZERO,
         system_table: 0,
+        confirm: BootConfirm::ZERO,
     };
 
     /// Byte offset of the `checksum` field within the structure.

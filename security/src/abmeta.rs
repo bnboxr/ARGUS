@@ -585,12 +585,16 @@ pub enum Step {
     W4,
     /// Rollback: candidate emptied, state ROLLBACK.
     W5,
-    /// Promotion: slot STABLE, pending_floor set, nonce cleared.
+    /// Promotion: slot STABLE, pending_floor set, fresh handoff nonce.
     W6,
     /// The floor file, copy 1 then copy 2.
     W7,
     /// `pending_floor` cleared after the floor is durable.
     W8,
+    /// A stable boot: `seq+1` and a fresh handoff nonce. The most frequent
+    /// write in the system — one 4096-byte commit per boot
+    /// (`spec/boot-confirm-v1.md` §5).
+    W9,
 }
 
 impl Step {
@@ -605,6 +609,7 @@ impl Step {
             Step::W6 => "W6",
             Step::W7 => "W7",
             Step::W8 => "W8",
+            Step::W9 => "W9",
         }
     }
 }
