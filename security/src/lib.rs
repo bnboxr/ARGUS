@@ -16,6 +16,8 @@
 //! * [`manifest`] — the `ARGUS.MF` layout from `boot-trust-model-v1.md` §3.
 //! * [`floor`] — the anti-replay floor and confirmation marker records (§4).
 //! * [`crc32`] — corruption detection for the two-copy records.
+//! * [`abmeta`] — the `AB.META` v1 record, its §2.4 read rules and the §5
+//!   state machine.
 //!
 //! Not here: key generation, X.509, TPM, enrolment, A/B slot metadata. Slice 2a
 //! covers the signed manifest and the floor; nothing else.
@@ -26,6 +28,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+pub mod abmeta;
 pub mod bigint;
 pub mod crc32;
 pub mod floor;

@@ -188,6 +188,17 @@ pub fn encode_confirm_file(rec: &ConfirmRecord) -> [u8; FILE_SIZE] {
     out
 }
 
+/// One floor copy on its own, for a caller that wants to report which of the
+/// two survived a cut between them.
+pub fn parse_floor_copy(buf: &[u8]) -> Option<FloorRecord> {
+    parse_floor_record(buf).map(|(_, r)| r)
+}
+
+/// One confirmation-marker copy on its own.
+pub fn parse_confirm_copy(buf: &[u8]) -> Option<ConfirmRecord> {
+    parse_confirm_record(buf).map(|(_, r)| r)
+}
+
 pub fn parse_confirm_file(data: &[u8]) -> CopyState<ConfirmRecord> {
     select(data, &CONFIRM_MAGIC, parse_confirm_record)
 }

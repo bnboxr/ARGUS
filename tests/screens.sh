@@ -289,7 +289,7 @@ REFUSAL_DIR="$WORK/refusal-missing-manifest"
 rm -rf "$REFUSAL_DIR"
 mkdir -p "$REFUSAL_DIR"
 REFUSAL_IMG="$(new_image "$REFUSAL_DIR")"
-MTOOLS_SKIP_CHECK=1 mdel -i "$REFUSAL_IMG@@1M" ::/ARGUS/ARGUS.MF || die "could not delete the manifest"
+MTOOLS_SKIP_CHECK=1 mdel -i "$REFUSAL_IMG@@1M" ::/ARGUS/SLOT/A/ARGUS.MF || die "could not delete the manifest"
 capture refusal-missing-manifest refusal-missing-manifest "code=E_MANIFEST_ABSENT" any
 
 printf '\n'

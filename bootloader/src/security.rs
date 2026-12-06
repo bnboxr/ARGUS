@@ -48,11 +48,32 @@ use crate::test_key;
 /// boot (`E_LOADER_TOO_OLD`) instead of being misread.
 pub const LOADER_VERSION_NUM: u32 = 3;
 
-/// Where the signed manifest lives. 8.3-safe, so the fallback FAT reader could
-/// reach it if it ever grows directory support.
-pub const MANIFEST_PATH: &str = "\\ARGUS\\ARGUS.MF";
-/// The kernel ELF, authenticated by `kernel_digest` in the signed manifest.
-pub const KERNEL_PATH: &str = "\\ARGUSKRN.ELF";
+/// Where a slot's signed manifest lives (`boot-ab-v1.md` §1). Slice 3 replaced
+/// the single `\ARGUS\ARGUS.MF` of slice 2 with one directory per slot.
+pub const MANIFEST_PATH_A: &str = "\\ARGUS\\SLOT\\A\\ARGUS.MF";
+pub const MANIFEST_PATH_B: &str = "\\ARGUS\\SLOT\\B\\ARGUS.MF";
+/// The kernel ELF of a slot, authenticated by `kernel_digest` in that slot's
+/// signed manifest.
+pub const KERNEL_PATH_A: &str = "\\ARGUS\\SLOT\\A\\KERNEL.ELF";
+pub const KERNEL_PATH_B: &str = "\\ARGUS\\SLOT\\B\\KERNEL.ELF";
+
+/// The manifest path for slot 0 (A) or 1 (B).
+pub fn manifest_path(slot: u8) -> &'static str {
+    if slot == 1 {
+        MANIFEST_PATH_B
+    } else {
+        MANIFEST_PATH_A
+    }
+}
+
+/// The kernel path for slot 0 (A) or 1 (B).
+pub fn kernel_path(slot: u8) -> &'static str {
+    if slot == 1 {
+        KERNEL_PATH_B
+    } else {
+        KERNEL_PATH_A
+    }
+}
 
 /// The boot config, covered by `config_digest`.
 pub const CONFIG_PATH: &str = "\\ARGUS\\BOOT.CFG";
@@ -61,8 +82,9 @@ pub const FLOOR_PATH: &str = "\\ARGUS\\FLOOR";
 /// The "a boot of this manifest is in progress" marker.
 pub const CONFIRM_PATH: &str = "\\ARGUS\\CONFIRM";
 
-/// The slot this image boots. Phase I slice 2a has one slot; the field exists
-/// so a manifest signed for another slot is structurally invalid here.
+/// The slot a manifest is expected to be for, when no slot was given. Kept so
+/// the single-slot call sites read the same as before; slice 3 passes the slot
+/// explicitly.
 pub const BOOT_SLOT: u8 = SLOT_A;
 
 /// Upper bound on a file we read into pool memory. The manifest is 473 bytes
@@ -216,10 +238,27 @@ pub fn read_file(
 /// record with the highest sequence number. That ordering is the entire reason
 /// these files are 4096 bytes instead of 24.
 pub fn write_two_copy_file(
+    bs: &BootServices,
+    sfs: *mut SimpleFileSystem,
+    path: &str,
+    data: &[u8; FILE_SIZE],
+) -> Result<(), &'static str> {
+    write_two_copy_marked(bs, sfs, path, data, 0, 0)
+}
+
+/// The same writer, with a power-cut step marker before each copy.
+///
+/// `mark_first` goes out before the first copy written (offset 0x800) and
+/// `mark_second` before the second (offset 0). A marker of 0 means "no marker",
+/// which is what the CONFIRM file uses: only the FLOOR has a place in the
+/// matrix (`boot-ab-v1.md` §10, W7a/W7b).
+pub fn write_two_copy_marked(
     _bs: &BootServices,
     sfs: *mut SimpleFileSystem,
     path: &str,
     data: &[u8; FILE_SIZE],
+    mark_first: u8,
+    mark_second: u8,
 ) -> Result<(), &'static str> {
     if sfs.is_null() {
         return Err("no_volume");
@@ -261,7 +300,10 @@ pub fn write_two_copy_file(
 
     // Copy 1 (the second one) first, then copy 0.
     let half = FILE_SIZE / 2;
-    for offset in [half, 0usize] {
+    for (offset, mark) in [(half, mark_first), (0usize, mark_second)] {
+        if mark != 0 {
+            crate::ab::mark(mark);
+        }
         // SAFETY: `file` is live; set_position takes a plain u64 offset.
         let s = unsafe { ((*file).set_position)(file, offset as u64) };
         if is_error(s) {
@@ -302,6 +344,7 @@ pub fn write_two_copy_file(
 pub fn enforce_manifest(
     bs: &BootServices,
     sfs: *mut SimpleFileSystem,
+    slot: u8,
     ser: &mut Serial,
 ) -> Result<Manifest, Refusal> {
     let refuse = |code: &'static str| Refusal {
@@ -309,13 +352,14 @@ pub fn enforce_manifest(
         code,
     };
 
-    let (buf, len) = match read_file(bs, sfs, MANIFEST_PATH, MAX_SMALL_FILE) {
+    let path = manifest_path(slot);
+    let (buf, len) = match read_file(bs, sfs, path, MAX_SMALL_FILE) {
         Ok(v) => v,
         Err(reason) => {
             let _ = writeln!(
                 ser,
                 "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_MANIFEST_ABSENT detail=\"cannot read {}\" reason={}",
-                MANIFEST_PATH, reason
+                path, reason
             );
             return Err(refuse("E_MANIFEST_ABSENT"));
         }
@@ -431,12 +475,12 @@ pub fn enforce_manifest(
     }
 
     // --- slot --------------------------------------------------------------
-    if manifest.slot != BOOT_SLOT {
+    if manifest.slot != slot {
         let _ = writeln!(
             ser,
-            "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_SLOT_MISMATCH detail=\"manifest is for slot {} but this image boots slot {}\"",
+            "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_SLOT_MISMATCH detail=\"manifest is for slot {} but this boot is slot {}\"",
             slot_name(manifest.slot),
-            slot_name(BOOT_SLOT)
+            slot_name(slot)
         );
         return Err(refuse("E_SLOT_MISMATCH"));
     }
@@ -626,29 +670,33 @@ pub fn commit_boot_state(
     sfs: *mut SimpleFileSystem,
     state: &BootState,
     manifest: &Manifest,
+    floor_now: u64,
     ser: &mut Serial,
 ) {
     let pending = state.confirm.map(|c| c.security_version).unwrap_or(0);
 
-    if pending > state.floor.floor {
+    // `floor_now` is the floor after the `pending_floor` journal in AB.META has
+    // been applied (§8). Comparing against it keeps this from writing the same
+    // value twice and reporting two raises for one boot.
+    if pending > floor_now {
         let raised = FloorRecord {
             seq: state.floor.seq.wrapping_add(1),
             floor: pending,
         };
         let bytes = floor::encode_floor_file(&raised);
-        match write_two_copy_file(bs, sfs, FLOOR_PATH, &bytes) {
+        match write_two_copy_marked(bs, sfs, FLOOR_PATH, &bytes, crate::ab::STEP_W7A, crate::ab::STEP_W7B) {
             Ok(()) => {
                 let _ = writeln!(
                     ser,
                     "[ARGUS-LOADER] stage=floor event=raised from={} to={} seq={} trigger=confirmed_boot path={}",
-                    state.floor.floor, raised.floor, raised.seq, FLOOR_PATH
+                    floor_now, raised.floor, raised.seq, FLOOR_PATH
                 );
             }
             Err(reason) => {
                 let _ = writeln!(
                     ser,
                     "[ARGUS-LOADER] stage=floor event=write_failed from={} to={} reason={} detail=\"floor not raised; the next boot will retry\"",
-                    state.floor.floor, raised.floor, reason
+                    floor_now, raised.floor, reason
                 );
             }
         }
@@ -656,7 +704,7 @@ pub fn commit_boot_state(
         let _ = writeln!(
             ser,
             "[ARGUS-LOADER] stage=floor event=stable floor={} pending={} detail=\"nothing to raise\"",
-            state.floor.floor, pending
+            floor_now, pending
         );
     }
 

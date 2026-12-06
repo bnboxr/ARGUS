@@ -93,7 +93,10 @@ flock -w 300 9 || die "another build is holding $DIST/.build.lock"
 
 # The files every ARGUS ESP must carry. Kept in one place so the writer and the
 # reader cannot drift.
-ESP_FILES="ARGUSKRN.ELF INITRD.BIN ARGUS/ARGUS.MF ARGUS/BOOT.CFG ARGUS/FLOOR EFI/BOOT/BOOTX64.EFI"
+# Slice 3 replaced the single \ARGUS\ARGUS.MF with one directory per slot
+# (boot-ab-v1.md §1). Both slots are populated here: A is the slot a fresh image
+# boots, B is a real, signed candidate the A/B tests can install and roll back.
+ESP_FILES="INITRD.BIN ARGUS/SLOT/A/KERNEL.ELF ARGUS/SLOT/A/ARGUS.MF ARGUS/SLOT/B/KERNEL.ELF ARGUS/SLOT/B/ARGUS.MF ARGUS/BOOT.CFG ARGUS/FLOOR EFI/BOOT/BOOTX64.EFI"
 
 # verify_fat_volume <fat-image> <scratch-dir> <reference-dir>
 #
@@ -203,15 +206,15 @@ if [ "${1:-}" = "--check" ]; then
 
     check_image "$IMG" "$TMP" "$EXPECT"
 
-    if [ -d "$ESP" ] && [ -f "$ESP/ARGUS/ARGUS.MF" ]; then
+    if [ -d "$ESP" ] && [ -f "$ESP/ARGUS/SLOT/A/ARGUS.MF" ]; then
         # Independently of the loader: does the manifest on the ESP still
         # authenticate the kernel and config next to it?
         SIGN="$CARGO_TARGET_DIR/release/sign-manifest"
         if [ -x "$SIGN" ]; then
             FLOOR_VALUE="$( "$SIGN" floor-read --file "$ESP/ARGUS/FLOOR" 2>/dev/null | awk -F= '$1=="floor"{print $2}' )" || FLOOR_VALUE=0
             "$SIGN" verify \
-                --manifest "$ESP/ARGUS/ARGUS.MF" \
-                --kernel "$ESP/ARGUSKRN.ELF" \
+                --manifest "$ESP/ARGUS/SLOT/A/ARGUS.MF" \
+                --kernel "$ESP/ARGUS/SLOT/A/KERNEL.ELF" \
                 --config "$ESP/ARGUS/BOOT.CFG" \
                 --initrd "$ESP/INITRD.BIN" \
                 --slot A --floor "${FLOOR_VALUE:-0}" --loader-version "$LOADER_VERSION_NUM" \
@@ -277,9 +280,10 @@ trap 'rm -rf "$TMP"' EXIT
 # --- assemble the ESP tree --------------------------------------------------
 say "assembling ESP at $ESP"
 rm -rf "$ESP"
-mkdir -p "$ESP/EFI/BOOT" "$ESP/ARGUS"
+mkdir -p "$ESP/EFI/BOOT" "$ESP/ARGUS" "$ESP/ARGUS/SLOT/A" "$ESP/ARGUS/SLOT/B"
 cp "$BOOT_EFI" "$ESP/EFI/BOOT/BOOTX64.EFI"
-cp "$KERNEL_ELF" "$ESP/ARGUSKRN.ELF"
+cp "$KERNEL_ELF" "$ESP/ARGUS/SLOT/A/KERNEL.ELF"
+cp "$KERNEL_ELF" "$ESP/ARGUS/SLOT/B/KERNEL.ELF"
 cp "$BOOT_EFI" "$DIST/BOOTX64.EFI"
 cp "$KERNEL_ELF" "$DIST/ARGUSKRN.ELF"
 
@@ -323,21 +327,23 @@ cp "$CONFIG" "$DIST/BOOT.CFG"
 #
 # Signed here, in the normal flow, so the everyday build exercises the same code
 # path the tests attack. The key is the committed TEST key: see keys/test/README.md.
-say "signing ARGUS.MF (security_version=$SECURITY_VERSION, test key)"
+say "signing slot manifests (security_version=$SECURITY_VERSION, test key)"
 [ -f "$SIGNING_KEY" ] || die "signing key $SIGNING_KEY not found"
-"$SIGNER" sign \
-    --kernel "$ESP/ARGUSKRN.ELF" \
-    --config "$CONFIG" \
-    --initrd "$ESP/INITRD.BIN" \
-    --slot A \
-    --security-version "$SECURITY_VERSION" \
-    --slot-generation 1 \
-    --manifest-version 1 \
-    --min-loader-version "$LOADER_VERSION_NUM" \
-    --issued-counter 1 \
-    --key "$SIGNING_KEY" \
-    --out "$ESP/ARGUS/ARGUS.MF"
-cp "$ESP/ARGUS/ARGUS.MF" "$DIST/ARGUS.MF"
+for SLOT in A B; do
+    "$SIGNER" sign \
+        --kernel "$ESP/ARGUS/SLOT/$SLOT/KERNEL.ELF" \
+        --config "$CONFIG" \
+        --initrd "$ESP/INITRD.BIN" \
+        --slot "$SLOT" \
+        --security-version "$SECURITY_VERSION" \
+        --slot-generation 1 \
+        --manifest-version 1 \
+        --min-loader-version "$LOADER_VERSION_NUM" \
+        --issued-counter 1 \
+        --key "$SIGNING_KEY" \
+        --out "$ESP/ARGUS/SLOT/$SLOT/ARGUS.MF"
+done
+cp "$ESP/ARGUS/SLOT/A/ARGUS.MF" "$DIST/ARGUS.MF"
 
 # --- seed the anti-replay floor --------------------------------------------
 #
@@ -351,14 +357,16 @@ cp "$ESP/ARGUS/FLOOR" "$DIST/FLOOR"
 # on the boot after that.
 
 # --- verify the manifest against what it signs ------------------------------
-say "cross-checking the signed manifest on the host"
-"$SIGNER" verify \
-    --manifest "$ESP/ARGUS/ARGUS.MF" \
-    --kernel "$ESP/ARGUSKRN.ELF" \
-    --config "$CONFIG" \
-    --initrd "$ESP/INITRD.BIN" \
-    --slot A --floor 1 --loader-version "$LOADER_VERSION_NUM" \
-    --pubkey "$PUBKEY_DER"
+say "cross-checking the signed manifests on the host"
+for SLOT in A B; do
+    "$SIGNER" verify \
+        --manifest "$ESP/ARGUS/SLOT/$SLOT/ARGUS.MF" \
+        --kernel "$ESP/ARGUS/SLOT/$SLOT/KERNEL.ELF" \
+        --config "$CONFIG" \
+        --initrd "$ESP/INITRD.BIN" \
+        --slot "$SLOT" --floor 1 --loader-version "$LOADER_VERSION_NUM" \
+        --pubkey "$PUBKEY_DER"
+done
 
 # --- FAT volume -------------------------------------------------------------
 #
@@ -376,10 +384,15 @@ mkfs.vfat -F 16 -n ARGUSESP "$ESP_FAT" >/dev/null
 mmd -i "$ESP_FAT" ::/EFI
 mmd -i "$ESP_FAT" ::/EFI/BOOT
 mmd -i "$ESP_FAT" ::/ARGUS
+mmd -i "$ESP_FAT" ::/ARGUS/SLOT
+mmd -i "$ESP_FAT" ::/ARGUS/SLOT/A
+mmd -i "$ESP_FAT" ::/ARGUS/SLOT/B
 mcopy -i "$ESP_FAT" "$ESP/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
-mcopy -i "$ESP_FAT" "$ESP/ARGUSKRN.ELF" ::/ARGUSKRN.ELF
 mcopy -i "$ESP_FAT" "$ESP/INITRD.BIN" ::/INITRD.BIN
-mcopy -i "$ESP_FAT" "$ESP/ARGUS/ARGUS.MF" ::/ARGUS/ARGUS.MF
+mcopy -i "$ESP_FAT" "$ESP/ARGUS/SLOT/A/KERNEL.ELF" ::/ARGUS/SLOT/A/KERNEL.ELF
+mcopy -i "$ESP_FAT" "$ESP/ARGUS/SLOT/A/ARGUS.MF" ::/ARGUS/SLOT/A/ARGUS.MF
+mcopy -i "$ESP_FAT" "$ESP/ARGUS/SLOT/B/KERNEL.ELF" ::/ARGUS/SLOT/B/KERNEL.ELF
+mcopy -i "$ESP_FAT" "$ESP/ARGUS/SLOT/B/ARGUS.MF" ::/ARGUS/SLOT/B/ARGUS.MF
 mcopy -i "$ESP_FAT" "$ESP/ARGUS/BOOT.CFG" ::/ARGUS/BOOT.CFG
 mcopy -i "$ESP_FAT" "$ESP/ARGUS/FLOOR" ::/ARGUS/FLOOR
 

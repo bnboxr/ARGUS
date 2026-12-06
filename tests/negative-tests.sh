@@ -23,7 +23,7 @@ cd "$ROOT"
 KERNEL="${CARGO_TARGET_DIR:-$ROOT/target}/x86_64-unknown-none/release/argus-kernel"
 if [ ! -f "$KERNEL" ]; then
     # build.sh may have used a different target dir; fall back to dist/.
-    KERNEL="$ROOT/dist/ARGUSKRN.ELF"
+    KERNEL="$ROOT/dist/esp/ARGUS/SLOT/A/KERNEL.ELF"
 fi
 [ -f "$KERNEL" ] || { echo "build first: ./build.sh"; exit 2; }
 [ -f "$ROOT/dist/argus-disk.img" ] || { echo "build first: ./build.sh"; exit 2; }

@@ -240,6 +240,10 @@ pub struct File {
         *mut usize,
         *mut u8,
     ) -> Status,
+    pub set_info: usize,
+    /// `Flush` — the only thing that makes a write "deposited" in the sense of
+    /// `boot-ab-v1.md` §4.2 step 4. Declared because AB.META depends on it.
+    pub flush: unsafe extern "efiapi" fn(*mut File) -> Status,
 }
 
 /// `EFI_FILE_INFO`. `file_size` is at offset 8; we do not declare the

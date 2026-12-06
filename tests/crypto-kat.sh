@@ -47,7 +47,7 @@ fi
 printf '\n\033[1m-- openssl reads the signature our signer produced\033[0m\n'
 [ -x "$SIGN" ] || { fail "sign-manifest not built"; summary "crypto-kat"; exit 1; }
 openssl rsa -in "$KEY" -pubout -out "$WORK/pub.pem" 2>/dev/null
-MF="$ROOT/dist/esp/ARGUS/ARGUS.MF"
+MF="$ROOT/dist/esp/ARGUS/SLOT/A/ARGUS.MF"
 if [ -f "$MF" ]; then
     python3 - "$MF" "$WORK" <<'PY'
 import hashlib, sys
@@ -97,7 +97,7 @@ b[217:473] = sig
 open(work + '/openssl-signed.mf', 'wb').write(b)
 PY
     if "$SIGN" verify --manifest "$WORK/openssl-signed.mf" \
-            --kernel "$ROOT/dist/esp/ARGUSKRN.ELF" \
+            --kernel "$ROOT/dist/esp/ARGUS/SLOT/A/KERNEL.ELF" \
             --config "$ROOT/dist/esp/ARGUS/BOOT.CFG" \
             --initrd "$ROOT/dist/esp/INITRD.BIN" \
             --slot A --floor 1 --loader-version 3 \
@@ -116,7 +116,7 @@ b[300] ^= 0x01
 open(work + '/tampered.mf', 'wb').write(b)
 PY
     if "$SIGN" verify --manifest "$WORK/tampered.mf" \
-            --kernel "$ROOT/dist/esp/ARGUSKRN.ELF" \
+            --kernel "$ROOT/dist/esp/ARGUS/SLOT/A/KERNEL.ELF" \
             --config "$ROOT/dist/esp/ARGUS/BOOT.CFG" \
             --slot A --pubkey "$ROOT/keys/test/manifest-pub.der" > "$WORK/verify2.log" 2>&1; then
         fail "a manifest with one flipped signature byte was accepted"

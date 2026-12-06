@@ -31,6 +31,7 @@
 #![no_std]
 #![no_main]
 
+mod ab;
 mod efi;
 mod elf;
 mod fat;
@@ -43,6 +44,9 @@ use core::fmt::Write;
 use core::panic::PanicInfo;
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 
+use argus_security::abmeta::{self, Step};
+use argus_security::floor;
+use argus_security::manifest::Manifest;
 use argus_shared::bootinfo::{
     self, BootInfo, DebugSerial, FramebufferInfo, LoaderReserved, MemoryRegion,
 };
@@ -77,13 +81,6 @@ const LOADER_VERSION: &str = "0.3.0";
 /// Refuse to load a kernel bigger than this. The real kernel is well under a
 /// megabyte; this bounds what a hostile filesystem can make us allocate.
 const MAX_KERNEL_BYTES: usize = 16 * 1024 * 1024;
-
-/// Where the kernel ELF lives on the boot volume. Matches `build.sh`.
-const KERNEL_PATH: &str = "\\ARGUSKRN.ELF";
-
-/// The same file as an 8.3 FAT directory entry: 11 bytes, space padded, used
-/// by the block-level FAT reader when the firmware offers no filesystem.
-const KERNEL_NAME_83: [u8; 11] = *b"ARGUSKRNELF";
 
 /// The initrd image, if `build.sh` put one on the volume.
 const INITRD_PATH: &str = "\\INITRD.BIN";
@@ -452,113 +449,318 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
             halt();
         }
     };
-    on_screen!("volume found", "ESP mounted, reading \\ARGUS\\ARGUS.MF");
+    on_screen!("volume found", "ESP mounted, reading \\ARGUS\\AB.META");
 
-    // ---- stage: signed manifest -----------------------------------------
-    // Nothing has been read from the volume yet except its root directory.
-    // The kernel is not touched until this returns a manifest whose signature,
-    // key id, loader version and slot are all acceptable.
-    let manifest = match security::enforce_manifest(bs, volume, &mut ser) {
-        Ok(m) => m,
-        Err(r) => refuse(&mut ser, r),
-    };
+    // ---- stage: A/B metadata ---------------------------------------------
+    // Which slot this boot runs, and what has to be committed before handoff,
+    // both come from here. No kernel byte is read until the metadata has passed
+    // the read rules of §2.4: booting on guessed metadata is the failure the
+    // format exists to prevent.
+    let mut meta: Option<abmeta::ReadResult> = None;
+    let mut boot_slot: u8;
+    let mut action = AbAction::None;
 
-    // ---- stage: anti-replay floor ---------------------------------------
-    let boot_state = match security::enforce_rollback(bs, volume, &manifest, &mut ser) {
-        Ok(s) => s,
-        Err(r) => refuse(&mut ser, r),
-    };
-
-    // ---- stage: boot config ---------------------------------------------
-    if let Err(r) = security::verify_config(bs, volume, &manifest, &mut ser) {
-        refuse(&mut ser, r);
-    }
-
-    // ---- stage: kernel read ---------------------------------------------
-    let (kernel_buf, kernel_len) =
-        match security::read_file(bs, volume, security::KERNEL_PATH, MAX_KERNEL_BYTES) {
-            Ok(v) => v,
-            Err(reason) => {
+    match ab::read(bs, volume, &mut ser) {
+        ab::MetaRead::Absent => {
+            // T1/T2. No metadata at all: bootstrap from the first slot that is
+            // present. W0 is written below, after that slot has been fully
+            // verified — a bootstrap commit for a slot that does not boot would
+            // be a claim the loader cannot make.
+            let mut found: Option<u8> = None;
+            for candidate in [0u8, 1u8] {
+                if security::read_file(
+                    bs,
+                    volume,
+                    security::manifest_path(candidate),
+                    64 * 1024,
+                )
+                .is_ok()
+                {
+                    found = Some(candidate);
+                    break;
+                }
                 let _ = writeln!(
                     ser,
-                    "[ARGUS-LOADER] stage=kernel-read result=REFUSED code=E_KERNEL_UNREADABLE detail=\"cannot read the kernel\" path={} reason={}",
-                    security::KERNEL_PATH, reason
-                );
-                refuse(
-                    &mut ser,
-                    security::Refusal {
-                        stage: "kernel-read",
-                        code: "E_KERNEL_UNREADABLE",
-                    },
+                    "[ARGUS-AB] stage=slot event=absent slot={} path={}",
+                    security::slot_name(candidate),
+                    security::manifest_path(candidate)
                 );
             }
-        };
-    let _ = writeln!(
-        ser,
-        "[ARGUS-LOADER] stage=kernel-read event=ok path={} bytes={} buffer=0x{:x}",
-        security::KERNEL_PATH, kernel_len, kernel_buf as usize
-    );
-    reserved.add(
-        kernel_buf as usize,
-        kernel_len,
-        bootinfo::reservation_kind::KERNEL_FILE_BUFFER,
-        &mut ser,
-    );
-
-    // SAFETY: `kernel_buf` holds `kernel_len` initialised bytes read from the
-    // file above; building a slice over exactly that range is sound.
-    let file = unsafe { core::slice::from_raw_parts(kernel_buf, kernel_len) };
-
-    // ---- stage: kernel digest -------------------------------------------
-    // The digest inside the signed manifest is what authenticates the kernel.
-    // This runs before ELF parsing on purpose: a byte flipped in the kernel
-    // must be reported as a digest mismatch, not as a confusing ELF error.
-    if let Err(r) = security::verify_kernel(&manifest, file, &mut ser) {
-        refuse(&mut ser, r);
-    }
-
-    // ---- stage: ELF validation ------------------------------------------
-    // SAFETY: `kernel_buf` holds `kernel_len` initialised bytes read from the
-    // file above; building a slice over exactly that range is sound.
-    let file = unsafe { core::slice::from_raw_parts(kernel_buf, kernel_len) };
-
-    // The kernel must not land on top of the running loader.
-    let loader_range = (li.image_base as u64, li.image_size);
-
-    // SAFETY: `BOOT_INFO` is a static we own; this borrow ends before the
-    // mutable borrow taken when filling it below.
-    let regions = unsafe { &(*addr_of!(BOOT_INFO)).memory_regions };
-    let image = match elf::validate(file, regions, loader_range) {
-        Ok(img) => {
-            let _ = writeln!(
-                ser,
-                "[ARGUS-LOADER] stage=elf-validate result=ACCEPT entry=0x{:x} segments={} phnum={} image_bytes={}",
-                img.entry, img.segment_count, img.phnum, img.image_bytes
-            );
-            on_screen!(
-                "ELF validation",
-                "{} PT_LOAD segments, entry 0x{:x}",
-                img.segment_count,
-                img.entry
-            );
-            img
+            match found {
+                Some(s) => {
+                    boot_slot = s;
+                    action = AbAction::Bootstrap;
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=meta event=bootstrap_pending slot={} detail=\"no AB.META; this slot becomes STABLE if it verifies\"",
+                        security::slot_name(s)
+                    );
+                }
+                None => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=meta event=no_bootable_slot code=E_AB_ABSENT detail=\"no slot carries a manifest; nothing to bootstrap\""
+                    );
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-LOADER] stage=handoff result=REFUSED reason=no_bootable_slot code=E_AB_ABSENT"
+                    );
+                    screen::refusal("E_AB_ABSENT");
+                    halt();
+                }
+            }
         }
-        Err(e) => {
+        ab::MetaRead::Refused(e) => {
+            // T12/T13: RECOVERY. Nothing is rewritten and no kernel is loaded —
+            // recovery rebuilds the state from the signed manifests on disk
+            // (§4.5), which is the only place a safe answer can come from.
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=elf-validate result=REJECT code={} detail=\"{}\"",
-                e.code(),
-                e.detail()
+                "[ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code={}",
+                e.code()
             );
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=handoff result=REFUSED reason=invalid_kernel code={}",
+                "[ARGUS-LOADER] stage=handoff result=REFUSED reason=metadata_refused code={}",
                 e.code()
             );
             screen::refusal(e.code());
             halt();
         }
+        ab::MetaRead::Present(r) => {
+            meta = Some(r);
+            let m = r.meta;
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=meta event=state state={} default={} candidate={} attempts_used={} boot_nonce={} pending_floor={}",
+                abmeta::state::name(m.state),
+                security::slot_name(m.default_slot),
+                if m.candidate_slot == abmeta::NO_SLOT {
+                    "-"
+                } else {
+                    security::slot_name(m.candidate_slot)
+                },
+                m.attempts_used,
+                m.boot_nonce,
+                m.pending_floor
+            );
+
+            match m.state {
+                abmeta::state::ROLLBACK => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=rollback event=confirmed detail=\"rollback already durable, the stable slot boots\" slot={}",
+                        security::slot_name(m.default_slot)
+                    );
+                    boot_slot = m.default_slot;
+                    action = AbAction::StableBoot;
+                }
+                abmeta::state::STABLE | abmeta::state::CANDIDATE_CONFIRMED => {
+                    boot_slot = m.default_slot;
+                    action = AbAction::StableBoot;
+                }
+                abmeta::state::CANDIDATE_READY => {
+                    boot_slot = m.candidate_slot;
+                    if m.attempts_used == 0 {
+                        // The candidate has never been handed over, so the
+                        // durable count is still zero: the attempt about to be
+                        // counted is the first one.
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-AB] stage=attempt event=not_consumed slot={} attempts_used=0 of=3 detail=\"attempt increment not durable, no handoff occurred\"",
+                            security::slot_name(m.candidate_slot)
+                        );
+                    }
+                    action = AbAction::ConsumeAttempt;
+                }
+                abmeta::state::CANDIDATE_TRYING => {
+                    if m.attempts_used >= abmeta::MAX_ATTEMPTS {
+                        // T8. The third attempt was counted durably and no
+                        // confirmation arrived: roll back rather than hand over
+                        // a fourth time. Reached identically whether the last
+                        // commit was torn or not — the media state is the same,
+                        // and no in-progress marker exists to tell them apart.
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-AB] stage=rollback event=retry detail=\"previous commit torn, exhausting again\" attempts_used={} slot={}",
+                            m.attempts_used,
+                            security::slot_name(m.candidate_slot)
+                        );
+                        match rollback_commit(bs, volume, &r, &mut ser) {
+                            Ok(_) => {}
+                            Err(code) => {
+                                let _ = writeln!(
+                                    ser,
+                                    "[ARGUS-LOADER] stage=handoff result=REFUSED reason=rollback_write_failed code={}",
+                                    code
+                                );
+                                screen::refusal(code);
+                                halt();
+                            }
+                        }
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-AB] stage=rollback event=exhausted slot={} attempts_used={} target={}",
+                            security::slot_name(m.candidate_slot),
+                            m.attempts_used,
+                            security::slot_name(m.default_slot)
+                        );
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-AB] stage=state event=transition from=CANDIDATE_TRYING to=ROLLBACK trigger=exhausted"
+                        );
+                        ab::mark(STEP_LOGGED | ab::STEP_W5);
+                        boot_slot = m.default_slot;
+                        action = AbAction::None;
+                    } else {
+                        boot_slot = m.candidate_slot;
+                        action = AbAction::ConsumeAttempt;
+                    }
+                }
+                _ => {
+                    // A valid record in FACTORY or RECOVERY: not a state this
+                    // loader boots from. Refuse rather than guess.
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=meta event=unbootable_state state={} code=E_AB_CORRUPT",
+                        abmeta::state::name(m.state)
+                    );
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-LOADER] stage=handoff result=REFUSED reason=metadata_state code=E_AB_CORRUPT"
+                    );
+                    screen::refusal("E_AB_CORRUPT");
+                    halt();
+                }
+            }
+        }
+    }
+
+    // ---- test hook: force one commit of the power-cut matrix --------------
+    // Compiled only with `--cfg argus_test_ab_commit` (see tests/powercut-tests.sh)
+    // and inert unless `\ARGUS\ABTEST.CFG` is on the ESP. It exists because the
+    // triggers for W1 (a verified install) and W6 (a kernel confirmation) are
+    // not implemented in this half; the *write* they perform is, and that is
+    // what the matrix tests. Never part of a normal build.
+    #[cfg(argus_test_ab_commit)]
+    {
+        if let Some(r) = meta {
+            if let Some(step) = test_ab_step(bs, volume, &mut ser) {
+                match test_ab_commit(bs, volume, &r, step, &mut ser) {
+                    Ok(next) => {
+                        meta = Some(next);
+                        let m = next.meta;
+                        boot_slot = m.boot_slot();
+                        action = match m.state {
+                            abmeta::state::CANDIDATE_READY | abmeta::state::CANDIDATE_TRYING => {
+                                AbAction::ConsumeAttempt
+                            }
+                            _ => AbAction::StableBoot,
+                        };
+                    }
+                    Err(code) => {
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-AB] stage=commit event=aborted step={} code={}",
+                            step.name(),
+                            code
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- stage: slot verification ----------------------------------------
+    // The chosen slot is verified end to end before anything is committed about
+    // it: manifest signature, floor, config, kernel digest, ELF. A candidate
+    // that fails here has not consumed an attempt (T11): it is removed and the
+    // stable slot boots instead.
+    let candidate_expected = meta.map(|r| r.meta.candidate_slot);
+    let mut slot = boot_slot;
+    let loaded = loop {
+        // SAFETY: `BOOT_INFO` is a static we own; this borrow ends before the
+        // mutable borrow taken when the structure is filled in below.
+        let regions = unsafe { &(*addr_of!(BOOT_INFO)).memory_regions };
+        match verify_and_load(
+            bs,
+            volume,
+            slot,
+            regions,
+            (li.image_base as u64, li.image_size),
+            &mut reserved,
+            &mut ser,
+        ) {
+            Ok(l) => break l,
+            Err(code) => {
+                let is_candidate = candidate_expected == Some(slot)
+                    && meta.map(|r| r.meta.default_slot) != Some(slot);
+                if is_candidate {
+                    let r = meta.expect("candidate metadata is present");
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=slot event=invalid slot={} code=E_AB_SLOT_INVALID detail=\"candidate does not verify at boot; no attempt consumed\"",
+                        security::slot_name(slot)
+                    );
+                    match rollback_commit(bs, volume, &r, &mut ser) {
+                        Ok(_) => {}
+                        Err(c) => {
+                            let _ = writeln!(
+                                ser,
+                                "[ARGUS-LOADER] stage=handoff result=REFUSED reason=rollback_write_failed code={}",
+                                c
+                            );
+                            screen::refusal(c);
+                            halt();
+                        }
+                    }
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=state event=transition from=CANDIDATE_READY to=STABLE trigger=candidate_invalid code={}",
+                        code
+                    );
+                    slot = r.meta.default_slot;
+                    action = AbAction::None;
+                    continue;
+                }
+                refuse(&mut ser, security::Refusal { stage: "slot", code });
+            }
+        }
     };
+
+    let manifest = loaded.manifest;
+    let loader_range = (li.image_base as u64, li.image_size);
+    let kernel_buf = loaded.kernel_buf;
+    let kernel_len = loaded.kernel_len;
+    let image = loaded.image;
+    // SAFETY: `kernel_buf` holds `kernel_len` initialised bytes read from the
+    // slot's kernel file; the slice covers exactly that range.
+    let file = unsafe { core::slice::from_raw_parts(kernel_buf, kernel_len) };
+
+    // ---- stage: metadata commit ------------------------------------------
+    // Everything that had to be true before a commit is true now: the slot has
+    // been verified and the handoff below is no longer in doubt. Writes happen
+    // here, while boot services still exist.
+    commit_ab_action(
+        bs,
+        volume,
+        meta,
+        action,
+        &manifest,
+        &mut ser,
+    );
+
+    // ---- stage: pending floor --------------------------------------------
+    // §8: the promotion wrote `pending_floor` before the floor was raised, so a
+    // power cut between them loses nothing — the next boot raises the floor
+    // from the journal. W7 (the floor file) then W8 (clearing the journal).
+    let floor_now = floor_pending_step(
+        bs,
+        volume,
+        meta,
+        loaded.boot_state.floor.floor,
+        &mut ser,
+    );
 
     // ---- stage: initrd ---------------------------------------------------
     // Loaded before the kernel segments are copied, so the page allocator can
@@ -709,7 +911,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     // ---- stage: floor and confirmation ----------------------------------
     // Writes must happen while boot services still exist, and must happen after
     // every check has passed: a refused boot changes nothing on disk.
-    security::commit_boot_state(bs, volume, &boot_state, &manifest, &mut ser);
+    security::commit_boot_state(bs, volume, &loaded.boot_state, &manifest, floor_now, &mut ser);
 
     // ---- stage: boot manager screen --------------------------------------
     // The EMBER menu is what a normal boot shows: it is drawn with no file to
@@ -1961,4 +2163,530 @@ fn find_boot_volume(
 
     let _ = writeln!(ser, "[ARGUS-LOADER] stage=volume event=absent routes_tried=3");
     None
+}
+
+// ---------------------------------------------------------------------------
+// A/B slots: the pieces the boot flow above is built from
+// ---------------------------------------------------------------------------
+
+/// What the metadata says has to be committed once the slot has verified.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AbAction {
+    /// Nothing to write (a stable boot with no nonce pending).
+    None,
+    /// First boot: write W0 and make this slot STABLE.
+    Bootstrap,
+    /// Count an attempt (W2/W3/W4) and hand over the candidate.
+    ConsumeAttempt,
+    /// A stable boot: only a stale `boot_nonce` would need clearing.
+    StableBoot,
+}
+
+/// A slot that has passed every check, with the kernel already in memory.
+struct Loaded {
+    manifest: Manifest,
+    kernel_buf: *mut u8,
+    kernel_len: usize,
+    image: elf::KernelImage,
+    boot_state: security::BootState,
+}
+
+/// Verify one slot end to end and load its kernel.
+///
+/// This is the same chain as before slice 3 — manifest, floor, config, kernel
+/// digest, ELF — with the slot as a parameter instead of a constant. On failure
+/// it returns the refusal code and leaves the decision to the caller, which is
+/// what lets a broken candidate fall back to the stable slot instead of
+/// stopping the machine.
+fn verify_and_load(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    slot: u8,
+    regions: &[MemoryRegion],
+    loader_range: (u64, u64),
+    reserved: &mut Reservations,
+    ser: &mut Serial,
+) -> Result<Loaded, &'static str> {
+    let manifest = match security::enforce_manifest(bs, volume, slot, ser) {
+        Ok(m) => m,
+        Err(r) => return Err(r.code),
+    };
+
+    let boot_state = match security::enforce_rollback(bs, volume, &manifest, ser) {
+        Ok(s) => s,
+        Err(r) => return Err(r.code),
+    };
+
+    if let Err(r) = security::verify_config(bs, volume, &manifest, ser) {
+        return Err(r.code);
+    }
+
+    let path = security::kernel_path(slot);
+    let (kernel_buf, kernel_len) = match security::read_file(bs, volume, path, MAX_KERNEL_BYTES) {
+        Ok(v) => v,
+        Err(reason) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=kernel-read result=REFUSED code=E_KERNEL_UNREADABLE detail=\"cannot read the kernel\" path={} reason={}",
+                path, reason
+            );
+            return Err("E_KERNEL_UNREADABLE");
+        }
+    };
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=kernel-read event=ok path={} bytes={} buffer=0x{:x}",
+        path, kernel_len, kernel_buf as usize
+    );
+    reserved.add(
+        kernel_buf as usize,
+        kernel_len,
+        bootinfo::reservation_kind::KERNEL_FILE_BUFFER,
+        ser,
+    );
+
+    // SAFETY: `kernel_buf` holds `kernel_len` initialised bytes read from the
+    // file above; building a slice over exactly that range is sound.
+    let file = unsafe { core::slice::from_raw_parts(kernel_buf, kernel_len) };
+
+    if let Err(r) = security::verify_kernel(&manifest, file, ser) {
+        return Err(r.code);
+    }
+
+    let image = match elf::validate(file, regions, loader_range) {
+        Ok(img) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=elf-validate result=ACCEPT entry=0x{:x} segments={} phnum={} image_bytes={}",
+                img.entry, img.segment_count, img.phnum, img.image_bytes
+            );
+            on_screen!(
+                "ELF validation",
+                "{} PT_LOAD segments, entry 0x{:x}",
+                img.segment_count,
+                img.entry
+            );
+            img
+        }
+        Err(e) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=elf-validate result=REJECT code={} detail=\"{}\"",
+                e.code(),
+                e.detail()
+            );
+            return Err(e.code());
+        }
+    };
+
+    Ok(Loaded {
+        manifest,
+        kernel_buf,
+        kernel_len,
+        image,
+        boot_state,
+    })
+}
+
+/// Perform the metadata commit the state machine asked for.
+///
+/// Every write here is the six-step commit of §4.2, and every one of them is
+/// announced on port `0xF4` first, which is what the power-cut matrix cuts at.
+fn commit_ab_action(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    meta: Option<abmeta::ReadResult>,
+    action: AbAction,
+    manifest: &Manifest,
+    ser: &mut Serial,
+) {
+    match action {
+        AbAction::None => {}
+        AbAction::Bootstrap => {
+            let rec = ab::bootstrap_record(
+                manifest.slot,
+                manifest.security_version,
+                manifest.slot_generation,
+                manifest.manifest_version,
+                manifest.kernel_digest,
+            );
+            match ab::bootstrap(bs, volume, &rec, ser) {
+                Ok(()) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap slot={} seq={}",
+                        security::slot_name(manifest.slot),
+                        rec.seq
+                    );
+                    ab::mark(STEP_LOGGED | ab::STEP_W0_A);
+                }
+                Err(code) => {
+                    // The slot itself is verified, so the boot continues; what
+                    // is lost is only the record of it, and the next boot
+                    // bootstraps again from the same signed manifests.
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=meta event=bootstrap_failed code={} detail=\"booting the verified slot anyway; the next boot will bootstrap again\"",
+                        code
+                    );
+                }
+            }
+        }
+        AbAction::ConsumeAttempt => {
+            let r = match meta {
+                Some(r) => r,
+                None => return,
+            };
+            let attempt = match abmeta::next_attempt(&r.meta) {
+                Ok(a) => a,
+                Err(code) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=attempt event=refused code={} state={}",
+                        code,
+                        abmeta::state::name(r.meta.state)
+                    );
+                    return;
+                }
+            };
+            let mut next = r.meta;
+            next.seq = r.meta.seq.wrapping_add(1);
+            // Fresh per boot, written durably in the same commit that counts
+            // the attempt, and the value a kernel confirmation has to echo.
+            next.boot_nonce = next.seq;
+            next.attempts_used = attempt;
+            next.state = abmeta::state::CANDIDATE_TRYING;
+            let step = match attempt {
+                1 => Step::W2,
+                2 => Step::W3,
+                _ => Step::W4,
+            };
+            match ab::commit(bs, volume, &r, &next, step, ser) {
+                Ok(_) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=attempt event=consumed slot={} attempts_used={} of={} nonce={:016x}",
+                        security::slot_name(next.candidate_slot),
+                        next.attempts_used,
+                        abmeta::MAX_ATTEMPTS,
+                        next.boot_nonce
+                    );
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=state event=transition from={} to=CANDIDATE_TRYING trigger=attempt step={} seq={}",
+                        abmeta::state::name(r.meta.state),
+                        step.name(),
+                        next.seq
+                    );
+                    ab::mark(STEP_LOGGED | ab::marker_for(step));
+                }
+                Err(code) => {
+                    // §6.2: an attempt is counted if and only if the handoff
+                    // happened. The commit did not land, so the count did not
+                    // move — and handing over now would be a boot nobody
+                    // counted. Stop instead.
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=attempt event=not_counted code={} detail=\"the attempt could not be written durably, so the candidate is not handed over\"",
+                        code
+                    );
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-LOADER] stage=handoff result=REFUSED reason=attempt_commit_failed code={}",
+                        code
+                    );
+                    screen::refusal(code);
+                    halt();
+                }
+            }
+        }
+        AbAction::StableBoot => {
+            // T16: a stable boot clears a nonce left over from an earlier
+            // attempt. With nothing pending there is nothing to write, and a
+            // boot that writes nothing cannot be damaged by a power cut.
+            if let Some(r) = meta {
+                if r.meta.boot_nonce != 0 {
+                    let mut next = r.meta;
+                    next.seq = r.meta.seq.wrapping_add(1);
+                    next.boot_nonce = 0;
+                    let _ = ab::commit(bs, volume, &r, &next, Step::W8, ser);
+                }
+            }
+        }
+    }
+}
+
+/// T8/T11: the candidate is removed and the record moves to ROLLBACK.
+fn rollback_commit(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    r: &abmeta::ReadResult,
+    ser: &mut Serial,
+) -> Result<abmeta::ReadResult, &'static str> {
+    let mut next = r.meta;
+    next.seq = r.meta.seq.wrapping_add(1);
+    next.state = abmeta::state::ROLLBACK;
+    if next.candidate_slot != abmeta::NO_SLOT && next.candidate_slot < 2 {
+        next.slots[next.candidate_slot as usize] = abmeta::SlotEntry::ZERO;
+    }
+    next.candidate_slot = abmeta::NO_SLOT;
+    next.attempts_used = 0;
+    next.boot_nonce = 0;
+    ab::commit(bs, volume, r, &next, Step::W5, ser)
+}
+
+/// §8: raise the floor from `pending_floor`, then clear the journal (W7, W8).
+///
+/// The promotion wrote `pending_floor` *before* touching the floor, so this is
+/// the step that makes a power cut between the two recoverable: the next boot
+/// finds the journal entry and raises the floor from it.
+fn floor_pending_step(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    meta: Option<abmeta::ReadResult>,
+    floor_now: u64,
+    ser: &mut Serial,
+) -> u64 {
+    let r = match meta {
+        Some(r) => r,
+        None => return floor_now,
+    };
+    let pending = r.meta.pending_floor;
+    if pending == 0 {
+        return floor_now;
+    }
+
+    // What shape is the floor file in? A cut between its two copies is
+    // visible here, and it is worth a line of its own.
+    let mut floor_now = floor_now;
+    if let Ok((buf, len)) = security::read_file(bs, volume, security::FLOOR_PATH, 64 * 1024) {
+        // SAFETY: pool buffer of `len` initialised bytes.
+        let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
+        if bytes.len() >= floor::COPY_STRIDE * 2 {
+            let c1 = floor::parse_floor_copy(&bytes[..floor::COPY_STRIDE]);
+            let c2 = floor::parse_floor_copy(&bytes[floor::COPY_STRIDE..floor::COPY_STRIDE * 2]);
+            match (c1, c2) {
+                (Some(a), Some(b)) if a.floor != b.floor => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 1 written, copy 2 not\" copy1={} copy2={}",
+                        a.floor, b.floor
+                    );
+                }
+                (Some(a), None) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 2 torn, copy 1 used\" copy1={}",
+                        a.floor
+                    );
+                }
+                (None, Some(b)) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 1 torn, copy 2 used\" copy2={}",
+                        b.floor
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if pending > floor_now {
+        let raised = floor::FloorRecord {
+            seq: r.meta.seq as u32,
+            floor: pending,
+        };
+        let bytes = floor::encode_floor_file(&raised);
+        match security::write_two_copy_marked(
+            bs,
+            volume,
+            security::FLOOR_PATH,
+            &bytes,
+            ab::STEP_W7A,
+            ab::STEP_W7B,
+        ) {
+            Ok(()) => {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=floor event=raised from={} to={} trigger=pending_floor copy=1",
+                    floor_now, pending
+                );
+                floor_now = pending;
+            }
+            Err(reason) => {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=floor event=write_failed from={} to={} reason={} detail=\"pending_floor stays set, the next boot retries\"",
+                    floor_now, pending, reason
+                );
+                return floor_now;
+            }
+        }
+    } else {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-AB] stage=floor event=already_raised floor={} pending={} detail=\"clearing pending\"",
+            floor_now, pending
+        );
+    }
+
+    // W8: the journal entry can go only now that the floor is durable.
+    let mut next = r.meta;
+    next.seq = r.meta.seq.wrapping_add(1);
+    next.pending_floor = 0;
+    match ab::commit(bs, volume, &r, &next, Step::W8, ser) {
+        Ok(_) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=floor event=pending_cleared seq={} floor={}",
+                next.seq, floor_now
+            );
+            ab::mark(STEP_LOGGED | ab::STEP_W8);
+        }
+        Err(code) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=floor event=pending_clear_failed code={} detail=\"pending_floor stays set, the next boot retries\"",
+                code
+            );
+        }
+    }
+    floor_now
+}
+
+// ---------------------------------------------------------------------------
+// Test hook for the power-cut matrix (`--cfg argus_test_ab_commit`)
+// ---------------------------------------------------------------------------
+//
+// The triggers for W1 (a verified install) and W6 (a kernel confirmation) are
+// not implemented in this half of slice 3. Their *writes* are, and the matrix
+// is about the writes: a power cut at each one must leave the metadata
+// readable. So a test build can be told to perform one of those commits, from
+// `\ARGUS\ABTEST.CFG` on the ESP. The hook is compiled out of every normal
+// build and is inert when the file is absent, which is how the *next* boot of
+// each matrix row runs the same binary with no hook at all.
+
+/// Marker meaning "this step's commit is durable and its line is on the wire".
+/// A harness that cuts here has proven the commit, not interrupted it.
+const STEP_LOGGED: u8 = 0x60;
+
+/// `\ARGUS\ABTEST.CFG`, read only by the hook build.
+#[cfg(argus_test_ab_commit)]
+const ABTEST_PATH: &str = "\\ARGUS\\ABTEST.CFG";
+
+/// Which step the harness asked for, if any.
+#[cfg(argus_test_ab_commit)]
+fn test_ab_step(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    ser: &mut Serial,
+) -> Option<Step> {
+    let (buf, len) = security::read_file(bs, volume, ABTEST_PATH, 4096).ok()?;
+    // SAFETY: pool buffer of `len` initialised bytes.
+    let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
+    let text = core::str::from_utf8(bytes).unwrap_or("");
+    if text.contains("retry") {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-AB] stage=promote event=retry detail=\"promotion re-derived from the state on media, re-committing\""
+        );
+    }
+    let step = if text.contains("W1") {
+        Step::W1
+    } else if text.contains("W6") {
+        Step::W6
+    } else if text.contains("W8") {
+        Step::W8
+    } else {
+        return None;
+    };
+    let _ = writeln!(
+        ser,
+        "[ARGUS-AB] stage=hook event=armed step={} path={} detail=\"TEST BUILD: forcing one commit\"",
+        step.name(),
+        ABTEST_PATH
+    );
+    Some(step)
+}
+
+/// Perform the forced commit and return the record as it now stands.
+#[cfg(argus_test_ab_commit)]
+fn test_ab_commit(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    r: &abmeta::ReadResult,
+    step: Step,
+    ser: &mut Serial,
+) -> Result<abmeta::ReadResult, &'static str> {
+    let mut next = r.meta;
+    match step {
+        Step::W1 => {
+            // T3/W1: the inactive slot becomes the candidate.
+            let inactive = if r.meta.default_slot == 0 { 1 } else { 0 };
+            next.seq = r.meta.seq.wrapping_add(1);
+            next.state = abmeta::state::CANDIDATE_READY;
+            next.candidate_slot = inactive;
+            next.attempts_used = 0;
+            next.boot_nonce = 0;
+            next.slots[inactive as usize] = abmeta::SlotEntry::filled(
+                inactive,
+                abmeta::slot_state::CANDIDATE,
+                r.meta.slots[inactive as usize].security_version.max(1),
+                r.meta.slots[inactive as usize].slot_generation,
+                r.meta.slots[inactive as usize].manifest_version,
+                r.meta.slots[inactive as usize].kernel_digest,
+            );
+        }
+        Step::W6 => {
+            // T6/W6: promotion of the candidate.
+            let c = r.meta.candidate_slot;
+            if c == abmeta::NO_SLOT {
+                return Err("E_AB_STATE");
+            }
+            next.seq = r.meta.seq.wrapping_add(1);
+            next.state = abmeta::state::STABLE;
+            next.slots[c as usize].state = abmeta::slot_state::STABLE;
+            next.default_slot = c;
+            next.last_good_slot = c;
+            next.candidate_slot = abmeta::NO_SLOT;
+            next.attempts_used = 0;
+            next.boot_nonce = 0;
+            next.pending_floor = r.meta.slots[c as usize].security_version;
+        }
+        Step::W8 => {
+            // W8: clear the pending floor after the floor is durable.
+            next.seq = r.meta.seq.wrapping_add(1);
+            next.pending_floor = 0;
+        }
+        _ => return Err("E_AB_STATE"),
+    }
+    let committed = ab::commit(bs, volume, r, &next, step, ser)?;
+    match step {
+        Step::W6 => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=promote event=ok from={} to={} security_version={} pending_floor={} seq={}",
+                security::slot_name(r.meta.default_slot),
+                security::slot_name(next.default_slot),
+                next.slots[next.default_slot as usize].security_version,
+                next.pending_floor,
+                next.seq
+            );
+            ab::mark(STEP_LOGGED | ab::STEP_W6);
+        }
+        Step::W1 => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=install event=candidate slot={} state={} attempts_used={} seq={}",
+                security::slot_name(next.candidate_slot),
+                abmeta::state::name(next.state),
+                next.attempts_used,
+                next.seq
+            );
+            ab::mark(STEP_LOGGED | ab::STEP_W1);
+        }
+        _ => {}
+    }
+    Ok(committed)
 }

@@ -46,13 +46,13 @@ new_image() {
 # put_kernel <image> <file> — replace \ARGUSKRN.ELF inside the image.
 put_kernel() {
     local img="$1" file="$2"
-    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$img@@1M" "$file" ::/ARGUSKRN.ELF
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "$img@@1M" "$file" ::/ARGUS/SLOT/A/KERNEL.ELF
 }
 
 # remove_kernel <image> — delete \ARGUSKRN.ELF, for the "kernel missing" case.
 remove_kernel() {
     local img="$1"
-    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUSKRN.ELF
+    MTOOLS_SKIP_CHECK=1 mdel -i "$img@@1M" ::/ARGUS/SLOT/A/KERNEL.ELF
 }
 
 # put_file <image> <file> <::/dest> — drop a file into the ESP inside the image.

@@ -19,7 +19,7 @@ cd "$ROOT"
 SIGN="${CARGO_TARGET_DIR:-$ROOT/target}/release/sign-manifest"
 [ -x "$SIGN" ] || { printf 'FAIL: %s not built; run ./build.sh first\n' "$SIGN"; exit 1; }
 
-KERNEL="$ROOT/dist/esp/ARGUSKRN.ELF"
+KERNEL="$ROOT/dist/esp/ARGUS/SLOT/A/KERNEL.ELF"
 CONFIG="$ROOT/dist/esp/ARGUS/BOOT.CFG"
 INITRD="$ROOT/dist/esp/INITRD.BIN"
 KEY="$ROOT/keys/test/manifest-key.pem"
@@ -65,14 +65,14 @@ printf '\033[1m[manifest-tests] %s\033[0m\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 # --- 1. manifest absent -----------------------------------------------------
 d="$(fresh absent)"
-mdel -i "$(img "$d")@@1M" ::/ARGUS/ARGUS.MF
+mdel -i "$(img "$d")@@1M" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run absent E_MANIFEST_ABSENT
 
 # --- 2. bad magic -----------------------------------------------------------
 d="$(fresh badmagic)"
-cp "$ROOT/dist/esp/ARGUS/ARGUS.MF" "$WORK/badmagic.mf"
+cp "$ROOT/dist/esp/ARGUS/SLOT/A/ARGUS.MF" "$WORK/badmagic.mf"
 printf 'X' | dd of="$WORK/badmagic.mf" bs=1 seek=0 conv=notrunc status=none
-put_file "$(img "$d")" "$WORK/badmagic.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/badmagic.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run badmagic E_MANIFEST_MAGIC
 
 # --- 3. tampered payload_digest --------------------------------------------
@@ -80,7 +80,7 @@ case_run badmagic E_MANIFEST_MAGIC
 # untouched and still valid over the *old* payload_digest, which is exactly why
 # the loader checks the payload digest before it spends time on RSA.
 d="$(fresh payloaddigest)"
-cp "$ROOT/dist/esp/ARGUS/ARGUS.MF" "$WORK/tampered.mf"
+cp "$ROOT/dist/esp/ARGUS/SLOT/A/ARGUS.MF" "$WORK/tampered.mf"
 python3 - "$WORK/tampered.mf" <<'PY'
 import sys
 p = sys.argv[1]
@@ -88,7 +88,7 @@ b = bytearray(open(p, 'rb').read())
 b[181] ^= 0x01          # first byte of payload_digest
 open(p, 'wb').write(b)
 PY
-put_file "$(img "$d")" "$WORK/tampered.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/tampered.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run payloaddigest E_MANIFEST_DIGEST
 
 # --- 4. signature by a different key ---------------------------------------
@@ -96,13 +96,13 @@ case_run payloaddigest E_MANIFEST_DIGEST
 # the key-id check passes and the signature check is what has to catch it.
 d="$(fresh wrongkey)"
 resign "$WORK/wrongkey.mf" --key "$OTHER_KEY" --key-id-from "$KEY"
-put_file "$(img "$d")" "$WORK/wrongkey.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/wrongkey.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run wrongkey E_SIG_INVALID
 
 # --- 5. unknown key id ------------------------------------------------------
 d="$(fresh unknownkey)"
 resign "$WORK/unknownkey.mf" --key "$OTHER_KEY"
-put_file "$(img "$d")" "$WORK/unknownkey.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/unknownkey.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run unknownkey E_KEY_UNKNOWN
 
 # --- 6. slot mismatch -------------------------------------------------------
@@ -110,13 +110,13 @@ case_run unknownkey E_KEY_UNKNOWN
 # however valid its signature is.
 d="$(fresh slotmismatch)"
 resign "$WORK/slotb.mf" --slot B
-put_file "$(img "$d")" "$WORK/slotb.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/slotb.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run slotmismatch E_SLOT_MISMATCH
 
 # --- 7. security_version below the floor -----------------------------------
 d="$(fresh rollback)"
 resign "$WORK/old.mf" --security-version 1
-put_file "$(img "$d")" "$WORK/old.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/old.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 "$SIGN" floor --floor 5 --seq 2 --out "$WORK/floor5.bin" >/dev/null
 put_file "$(img "$d")" "$WORK/floor5.bin" ::/ARGUS/FLOOR
 case_run rollback E_MANIFEST_ROLLBACK
@@ -133,13 +133,13 @@ b = bytearray(open(p, 'rb').read())
 b[len(b) // 2] ^= 0x01
 open(p, 'wb').write(b)
 PY
-put_file "$(img "$d")" "$WORK/kernel-flipped.elf" ::/ARGUSKRN.ELF
+put_file "$(img "$d")" "$WORK/kernel-flipped.elf" ::/ARGUS/SLOT/A/KERNEL.ELF
 case_run kerneldigest E_KERNEL_DIGEST
 
 # --- 9. min_loader_version too high ----------------------------------------
 d="$(fresh loaderold)"
 resign "$WORK/future.mf" --min-loader-version 99
-put_file "$(img "$d")" "$WORK/future.mf" ::/ARGUS/ARGUS.MF
+put_file "$(img "$d")" "$WORK/future.mf" ::/ARGUS/SLOT/A/ARGUS.MF
 case_run loaderold E_LOADER_TOO_OLD
 
 # --- 10. config tampered ----------------------------------------------------
