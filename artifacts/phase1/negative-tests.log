@@ -1,0 +1,73 @@
+[1m[negative] corrupted-ELF tests[0m
+
+-- bad-magic-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m bad-magic-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m bad-magic-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m bad-magic-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m bad-magic-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m bad-magic-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (bad-magic-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=71b786b0aa959af9e845c60a5c3f14bdc978a3dc86d7ee1d4081cc638a5516ea signed=c9f9b30e89c14767d4ecf10d433efb5365a19a061a8ab367a5fb986ed82f6d40 bytes=1130800
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+-- bad-magic-parser (expecting E_MAGIC) --
+[1;32mPASS[0m bad-magic-parser: exit status 1 (non-zero, as required)
+[1;32mPASS[0m bad-magic-parser: found "code=E_MAGIC"
+[1;32mPASS[0m bad-magic-parser detail: found "e_ident"
+[1;32mPASS[0m bad-magic-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m bad-magic-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (bad-magic-parser):
+        [ARGUS-LOADER] stage=elf-validate result=REJECT code=E_MAGIC detail="e_ident[0..4] is not \x7fELF"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_MAGIC
+
+-- truncated-phdr-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m truncated-phdr-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m truncated-phdr-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m truncated-phdr-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m truncated-phdr-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m truncated-phdr-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (truncated-phdr-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=8fa2a5319e1f14907627ead4adff4535701e1d0a7e50e146a4418a77e8a4f55a signed=c9f9b30e89c14767d4ecf10d433efb5365a19a061a8ab367a5fb986ed82f6d40 bytes=1130800
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+-- truncated-phdr-parser (expecting E_PHDR_TRUNCATED) --
+[1;32mPASS[0m truncated-phdr-parser: exit status 1 (non-zero, as required)
+[1;32mPASS[0m truncated-phdr-parser: found "code=E_PHDR_TRUNCATED"
+[1;32mPASS[0m truncated-phdr-parser detail: found "program header"
+[1;32mPASS[0m truncated-phdr-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m truncated-phdr-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (truncated-phdr-parser):
+        [ARGUS-LOADER] stage=elf-validate result=REJECT code=E_PHDR_TRUNCATED detail="program header table runs past end of file"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_PHDR_TRUNCATED
+
+-- vaddr-unusable-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m vaddr-unusable-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m vaddr-unusable-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m vaddr-unusable-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m vaddr-unusable-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m vaddr-unusable-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (vaddr-unusable-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=3b1b82784cdd9a2724d9d07541e13920beae6bffbc052aa708d7d63eb91edd7f signed=c9f9b30e89c14767d4ecf10d433efb5365a19a061a8ab367a5fb986ed82f6d40 bytes=1130800
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+-- vaddr-unusable-parser (expecting E_VADDR_UNUSABLE) --
+[1;32mPASS[0m vaddr-unusable-parser: exit status 1 (non-zero, as required)
+[1;32mPASS[0m vaddr-unusable-parser: found "code=E_VADDR_UNUSABLE"
+[1;32mPASS[0m vaddr-unusable-parser detail: found "usable"
+[1;32mPASS[0m vaddr-unusable-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m vaddr-unusable-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (vaddr-unusable-parser):
+        [ARGUS-LOADER] stage=elf-validate result=REJECT code=E_VADDR_UNUSABLE detail="PT_LOAD address range is not inside a usable memory region"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_VADDR_UNUSABLE
+
+-- kernel-missing (expecting E_KERNEL_UNREADABLE) --
+[1;32mPASS[0m kernel-missing: exit status 1 (non-zero, as required)
+[1;32mPASS[0m kernel-missing: found "code=E_KERNEL_UNREADABLE"
+[1;32mPASS[0m kernel-missing detail: found "not_found"
+[1;32mPASS[0m kernel-missing no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m kernel-missing no handoff: "stage=handoff event=jump" correctly absent
+      evidence (kernel-missing):
+        [ARGUS-LOADER] stage=kernel-read result=REFUSED code=E_KERNEL_UNREADABLE detail="cannot read the kernel" path=\ARGUS\SLOT\A\KERNEL.ELF reason=not_found
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_UNREADABLE
+
+[1;32mnegative-tests: PASSED[0m
