@@ -36,7 +36,7 @@ din `shared/design/reference/` și emblema „A cu ochi" de mai sus.
 
 Ce se respectă din pachet, ca valori exacte (din `theme.txt`):
 
-- desktop `#050505`, ramă teșită cu muchie portocalie arsă
+- desktop `#050505`, ramă teșită cu muchie portocalie arsă — **corectat 2026-12-08:** valoarea din pachetul de referință nu este cea implementată. Codul desenează `#080808` (`shared/src/ember.rs`, `const DESKTOP`), iar captura QEMU `artifacts/screens/bootmenu-ember-1920x1080.png` măsoară `#080808` în patru puncte. Măsurătoarea câștigă; `#050505` rămâne doar istoric, ca valoare a pachetului GRUB din care a fost derivat designul.
 - meniu la 24% stânga / 33% sus / 52% lățime / 40% înălțime
 - rânduri de 42 px, padding 10, spațiere 9, icon 25×25 cu 15 px spațiu
 - text rând `#e6d9cc`, selectat `#fff1dc`
