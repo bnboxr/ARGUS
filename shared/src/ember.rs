@@ -10,8 +10,10 @@
 //!
 //! * the menu block of `theme.txt` (`left 24% / top 33% / width 52%`,
 //!   `item_height 42`, `item_spacing 9`, `icon 25x25`, `item_icon_space 15`,
-//!   `item_color #e6d9cc`, `selected_item_color #fff1dc`, `desktop #050505`),
-//!   which is applied literally below;
+//!   `item_color #e6d9cc`, `selected_item_color #fff1dc`, `desktop #080808`),
+//!   which is applied literally below — except the desktop, where `theme.txt`
+//!   asks for a darker value than the `#080808` measured on the reference
+//!   capture; the drawn value wins;
 //! * `GRUB-PREVIEW.png` at 1920x1080, sampled for everything the theme file does
 //!   not state: the two chamfered frames, the header band and its hatched
 //!   divider, the footer rule and the glow. Every constant says which.
@@ -63,7 +65,8 @@ const CANVAS_PIXELS: usize = REF_W as usize * REF_H as usize;
 static mut CANVAS: [u32; CANVAS_PIXELS] = [0; CANVAS_PIXELS];
 
 // ---- colour tokens ---------------------------------------------------------
-/// `desktop-color` from theme.txt.
+/// The desktop behind everything: `#080808` measured on the reference capture,
+/// not the darker `desktop-color` theme.txt asks for (the capture wins).
 const DESKTOP: u32 = 0x08_08_08;
 /// The outer frame's own line, where no glow reaches it (sampled 1762,540).
 const FRAME_LINE: u32 = 0x55_37_29;
