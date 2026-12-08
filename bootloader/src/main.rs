@@ -581,11 +581,11 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
                         security::slot_name(m.default_slot)
                     );
                     boot_slot = m.default_slot;
-                    action = AbAction::StableBoot;
+                    action = AbAction::StableBoot(m.state);
                 }
                 abmeta::state::STABLE | abmeta::state::CANDIDATE_CONFIRMED => {
                     boot_slot = m.default_slot;
-                    action = AbAction::StableBoot;
+                    action = AbAction::StableBoot(m.state);
                 }
                 abmeta::state::CANDIDATE_READY => {
                     boot_slot = m.candidate_slot;
@@ -694,7 +694,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
                             abmeta::state::CANDIDATE_READY | abmeta::state::CANDIDATE_TRYING => {
                                 AbAction::ConsumeAttempt
                             }
-                            _ => AbAction::StableBoot,
+                            _ => AbAction::StableBoot(m.state),
                         };
                     }
                     Err(code) => {
@@ -783,6 +783,48 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
         &mut ser,
     );
 
+    // ---- stage: the confirmation is consumed ------------------------------
+    // §4: a match is not a log line. If the record the kernel wrote confirms
+    // the candidate this boot is trying, §5's own table promotes it (T5, then
+    // T6/W6) and the candidate's `security_version` is journalled in
+    // `pending_floor`; if it arrives during a ROLLBACK, T9 is what leaves it.
+    // Both decisions come from `abmeta::transition` — nothing here re-derives
+    // the table. The write happens now, while boot services still exist, and
+    // the boot then continues as the stable boot it has just become, which is
+    // what arms this handoff's nonce (W9).
+    let mut promoted_this_boot = false;
+    if confirmed {
+        match consume_confirm(bs, volume, meta, &manifest, &mut ser) {
+            Ok(ConfirmOutcome::Ignored) => {}
+            Ok(ConfirmOutcome::Promoted(next)) => {
+                // W6 is on the medium, so the record the rest of this boot works
+                // from is the promoted one. The slot already loaded is the slot
+                // it now names as the default.
+                action = AbAction::StableBoot(next.meta.state);
+                meta = Some(next);
+                promoted_this_boot = true;
+            }
+            Ok(ConfirmOutcome::LeftRollback(to)) => {
+                // T9 writes nothing of its own: the record stays as it was read
+                // and the stable-boot commit below is what writes `to`.
+                action = AbAction::StableBoot(to);
+            }
+            Err(code) => {
+                // §5: the promotion is the whole point of the handoff. If it
+                // cannot be made durable, handing over would be a boot the
+                // record does not account for. The confirmation is still on the
+                // medium, so the next boot retries the same promotion.
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=handoff result=REFUSED reason=promote_commit_failed code={}",
+                    code
+                );
+                screen::refusal(code);
+                halt();
+            }
+        }
+    }
+
     let loader_range = (li.image_base as u64, li.image_size);
     let kernel_buf = loaded.kernel_buf;
     let kernel_len = loaded.kernel_len;
@@ -809,13 +851,23 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     // §8: the promotion wrote `pending_floor` before the floor was raised, so a
     // power cut between them loses nothing — the next boot raises the floor
     // from the journal. W7 (the floor file) then W8 (clearing the journal).
-    let floor_now = floor_pending_step(
-        bs,
-        volume,
-        meta,
-        loaded.boot_state.floor.floor,
-        &mut ser,
-    );
+    //
+    // The boot that promotes is the boot that *writes* the journal, so it does
+    // not consume it: W7 and W8 are the next boot's work, which keeps the two
+    // writes separately observable and separately survivable. What this boot
+    // reports is still the effective floor, `max(floor_file, pending_floor)`.
+    let floor_now = if promoted_this_boot {
+        let journalled = meta.map(|r| r.meta.pending_floor).unwrap_or(0);
+        loaded.boot_state.floor.floor.max(journalled)
+    } else {
+        floor_pending_step(
+            bs,
+            volume,
+            meta,
+            loaded.boot_state.floor.floor,
+            &mut ser,
+        )
+    };
 
     // ---- stage: initrd ---------------------------------------------------
     // Loaded before the kernel segments are copied, so the page allocator can
@@ -2299,8 +2351,10 @@ enum AbAction {
     /// Count an attempt (W2/W3/W4) and hand over the candidate.
     ConsumeAttempt,
     /// A stable boot: W9 — `seq+1` and a fresh handoff nonce, so the kernel
-    /// always has something to confirm.
-    StableBoot,
+    /// always has something to confirm. The `u8` is the state the commit
+    /// writes: the record's own state for T16, and `STABLE` for T9, the one
+    /// transition that leaves a state instead of staying in it.
+    StableBoot(u8),
 }
 
 /// The nonce this handoff armed, and the `seq` of the commit that carries it.
@@ -2563,7 +2617,7 @@ fn commit_ab_action(
                 }
             }
         }
-        AbAction::StableBoot => {
+        AbAction::StableBoot(to) => {
             // T16 (W9): `seq+1` and a fresh nonce, every stable boot. This is
             // the write that gives the kernel something to confirm, and the
             // commit that makes the *previous* confirmation stale — which is
@@ -2579,6 +2633,10 @@ fn commit_ab_action(
             };
             let mut next = r.meta;
             next.seq = r.meta.seq.wrapping_add(1);
+            // T16 keeps the state; T9 is the one transition that leaves it, and
+            // `abmeta::transition` is what decided `to`. Nothing else may move
+            // the state here.
+            next.state = to;
             let armed = arm(
                 next.epoch,
                 next.seq,
@@ -2633,6 +2691,120 @@ fn rollback_commit(
     next.attempts_used = 0;
     next.boot_nonce = 0;
     ab::commit(bs, volume, r, &next, Step::W5, ser)
+}
+
+/// What a matched confirmation did to the record.
+enum ConfirmOutcome {
+    /// The state had nothing to promote. The match is a fact about the last
+    /// handoff, not a transition.
+    Ignored,
+    /// T5 + T6: the candidate is the default slot now and its
+    /// `security_version` is journalled in `pending_floor`. W6 is on the medium.
+    Promoted(abmeta::ReadResult),
+    /// T9: the record leaves ROLLBACK. §5 gives that transition no write of its
+    /// own, so the state is carried out and the stable-boot commit that follows
+    /// is what makes it durable.
+    LeftRollback(u8),
+}
+
+/// Consume a matched confirmation: promote the candidate (T5, T6/W6) or leave a
+/// rollback (T9).
+///
+/// `confirmed` comes from `security::match_confirm`, which has already compared
+/// all eight fields; this only decides what the match *means* to the state
+/// machine, and every state and step it uses comes from `abmeta::transition`.
+fn consume_confirm(
+    bs: &BootServices,
+    volume: *mut SimpleFileSystem,
+    meta: Option<abmeta::ReadResult>,
+    manifest: &Manifest,
+    ser: &mut Serial,
+) -> Result<ConfirmOutcome, &'static str> {
+    let r = match meta {
+        Some(r) => r,
+        None => return Ok(ConfirmOutcome::Ignored),
+    };
+    match r.meta.state {
+        abmeta::state::CANDIDATE_TRYING | abmeta::state::CANDIDATE_CONFIRMED => {
+            // The match is evidence for the slot it was written about and no
+            // other. `match_confirm` compared it against the manifest of the
+            // slot this boot loaded, so a different candidate here would be a
+            // record that says two things at once: refuse to act on it.
+            if r.meta.candidate_slot != manifest.slot {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=promote event=refused code=E_AB_STATE detail=\"the confirmation is for slot {}, the candidate is slot {}\"",
+                    security::slot_name(manifest.slot),
+                    security::slot_name(r.meta.candidate_slot)
+                );
+                return Ok(ConfirmOutcome::Ignored);
+            }
+            let (next, step) = promote_record(&r)?;
+            let committed = ab::commit(bs, volume, &r, &next, step, ser)?;
+            log_promote(ser, &r, &next);
+            ab::mark(STEP_LOGGED | ab::STEP_W6);
+            Ok(ConfirmOutcome::Promoted(committed))
+        }
+        abmeta::state::ROLLBACK => {
+            // T9: the rollback boot's own kernel confirmed the stable slot, so
+            // the rollback is over. It is decided in RAM here — §5 gives T9
+            // `step: None` — and the W9 commit below writes the state.
+            let t = abmeta::transition(r.meta.state, abmeta::Trigger::RollbackConfirm)?;
+            let _ = writeln!(
+                ser,
+                "[ARGUS-AB] stage=state event=transition from=ROLLBACK to={} trigger=confirm step=W9 detail=\"the stable slot confirmed; the stable-boot commit writes it\"",
+                abmeta::state::name(t.to)
+            );
+            Ok(ConfirmOutcome::LeftRollback(t.to))
+        }
+        _ => Ok(ConfirmOutcome::Ignored),
+    }
+}
+
+/// T5 then T6 applied to a record: the one copy of the promotion.
+///
+/// The state and the write step both come from `abmeta::transition`, so §5's
+/// table has exactly one copy and a promotion cannot be invented by a caller.
+fn promote_record(r: &abmeta::ReadResult) -> Result<(abmeta::Meta, abmeta::Step), &'static str> {
+    let c = r.meta.candidate_slot;
+    if c == abmeta::NO_SLOT || c >= 2 {
+        return Err("E_AB_STATE");
+    }
+    // T5 is decided in RAM and writes nothing; T6 is the durable one.
+    let mut from = r.meta.state;
+    if from == abmeta::state::CANDIDATE_TRYING {
+        from = abmeta::transition(from, abmeta::Trigger::ConfirmMatch)?.to;
+    }
+    let t = abmeta::transition(from, abmeta::Trigger::ConfirmMatch)?;
+    let step = t.step.ok_or("E_AB_STATE")?;
+
+    let mut next = r.meta;
+    next.seq = r.meta.seq.wrapping_add(1);
+    next.state = t.to;
+    next.slots[c as usize].state = abmeta::slot_state::STABLE;
+    next.default_slot = c;
+    next.last_good_slot = c;
+    next.candidate_slot = abmeta::NO_SLOT;
+    next.attempts_used = 0;
+    next.boot_nonce = 0;
+    // §8: the journal. The floor file is raised from this on the next boot, so
+    // a power cut between the promotion and the raise loses nothing, and the
+    // boot in between already enforces it (`max(floor_file, pending_floor)`).
+    next.pending_floor = r.meta.slots[c as usize].security_version;
+    Ok((next, step))
+}
+
+/// The one `stage=promote event=ok` line, whichever path promoted.
+fn log_promote(ser: &mut Serial, r: &abmeta::ReadResult, next: &abmeta::Meta) {
+    let _ = writeln!(
+        ser,
+        "[ARGUS-AB] stage=promote event=ok from={} to={} security_version={} pending_floor={} seq={}",
+        security::slot_name(r.meta.default_slot),
+        security::slot_name(next.default_slot),
+        next.slots[next.default_slot as usize].security_version,
+        next.pending_floor,
+        next.seq
+    );
 }
 
 /// §8: raise the floor from `pending_floor`, then clear the journal (W7, W8).
@@ -2839,20 +3011,11 @@ fn test_ab_commit(
             );
         }
         Step::W6 => {
-            // T6/W6: promotion of the candidate.
-            let c = r.meta.candidate_slot;
-            if c == abmeta::NO_SLOT {
-                return Err("E_AB_STATE");
-            }
-            next.seq = r.meta.seq.wrapping_add(1);
-            next.state = abmeta::state::STABLE;
-            next.slots[c as usize].state = abmeta::slot_state::STABLE;
-            next.default_slot = c;
-            next.last_good_slot = c;
-            next.candidate_slot = abmeta::NO_SLOT;
-            next.attempts_used = 0;
-            next.boot_nonce = 0;
-            next.pending_floor = r.meta.slots[c as usize].security_version;
+            // T5/T6: promotion of the candidate. The hook only decides *when*
+            // the commit happens; the record it writes is the one the real
+            // confirmation path writes, from the same function.
+            let (promoted, _step) = promote_record(r)?;
+            next = promoted;
         }
         Step::W8 => {
             // W8: clear the pending floor after the floor is durable.
@@ -2864,15 +3027,7 @@ fn test_ab_commit(
     let committed = ab::commit(bs, volume, r, &next, step, ser)?;
     match step {
         Step::W6 => {
-            let _ = writeln!(
-                ser,
-                "[ARGUS-AB] stage=promote event=ok from={} to={} security_version={} pending_floor={} seq={}",
-                security::slot_name(r.meta.default_slot),
-                security::slot_name(next.default_slot),
-                next.slots[next.default_slot as usize].security_version,
-                next.pending_floor,
-                next.seq
-            );
+            log_promote(ser, r, &next);
             ab::mark(STEP_LOGGED | ab::STEP_W6);
         }
         Step::W1 => {
