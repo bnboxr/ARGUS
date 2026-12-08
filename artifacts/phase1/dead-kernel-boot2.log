@@ -5,7 +5,7 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=banner event=system_table revision=0x20046 config_entries=11 boot_services=0x7eaff00
 [ARGUS-LOADER] stage=banner event=watchdog_disabled status=0x0
 [ARGUS-LOADER] stage=reserve index=0 kind=memmap_buffer start=0x6189018 len=0x10000 end=0x6199018
-[ARGUS-LOADER] stage=memmap event=received entries=127 bytes=6096 descriptor_size=48 descriptor_version=0x1 map_key=0xaef
+[ARGUS-LOADER] stage=memmap event=received entries=127 bytes=6096 descriptor_size=48 descriptor_version=0x1 map_key=0xaed
 [ARGUS-LOADER] stage=memmap entry=0 type=3 name=BootServicesCode start=0x0 pages=1 end=0x1000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=1 type=7 name=ConventionalMemory start=0x1000 pages=159 end=0xa0000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=2 type=7 name=ConventionalMemory start=0x100000 pages=1792 end=0x800000 attr=0xf
@@ -17,9 +17,9 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=memmap entry=8 type=4 name=BootServicesData start=0x900000 pages=3712 end=0x1780000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=9 type=7 name=ConventionalMemory start=0x1780000 pages=10229 end=0x3f75000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=10 type=4 name=BootServicesData start=0x3f75000 pages=32 end=0x3f95000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=11 type=7 name=ConventionalMemory start=0x3f95000 pages=6412 end=0x58a1000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=12 type=1 name=LoaderCode start=0x58a1000 pages=2194 end=0x6133000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=13 type=7 name=ConventionalMemory start=0x6133000 pages=86 end=0x6189000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=11 type=7 name=ConventionalMemory start=0x3f95000 pages=6411 end=0x58a0000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=12 type=1 name=LoaderCode start=0x58a0000 pages=2194 end=0x6132000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=13 type=7 name=ConventionalMemory start=0x6132000 pages=87 end=0x6189000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=14 type=2 name=LoaderData start=0x6189000 pages=17 end=0x619a000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=15 type=4 name=BootServicesData start=0x619a000 pages=2036 end=0x698e000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=16 type=3 name=BootServicesCode start=0x698e000 pages=180 end=0x6a42000 attr=0xf
@@ -170,15 +170,15 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=gop event=mode-set index=22 resolution=1920x1080 preferred=1 rank=0 status=0x0 result=OK
 [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
 [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
-[ARGUS-LOADER] stage=volume event=loaded_image base=0x58a1000 size=0x892000 device_handle=0x686b598
-[ARGUS-LOADER] stage=reserve index=1 kind=loader_image start=0x58a1000 len=0x892000 end=0x6133000
-[ARGUS-LOADER] stage=reserve index=2 kind=bootinfo start=0x590b000 len=0x1bf0 end=0x590cbf0
-[ARGUS-LOADER] stage=reserve index=3 kind=jump_stack start=0x5909000 len=0x2000 end=0x590b000
-[ARGUS-LOADER] stage=volume event=probe route=loaded_image_device_handle handle=0x686b598 found=1
+[ARGUS-LOADER] stage=volume event=loaded_image base=0x58a0000 size=0x892000 device_handle=0x686ed18
+[ARGUS-LOADER] stage=reserve index=1 kind=loader_image start=0x58a0000 len=0x892000 end=0x6132000
+[ARGUS-LOADER] stage=reserve index=2 kind=bootinfo start=0x590a000 len=0x1bf0 end=0x590bbf0
+[ARGUS-LOADER] stage=reserve index=3 kind=jump_stack start=0x5908000 len=0x2000 end=0x590a000
+[ARGUS-LOADER] stage=volume event=probe route=loaded_image_device_handle handle=0x686ed18 found=1
 [ARGUS-LOADER] stage=volume event=found route=loaded_image_device_handle
 [ARGUS-AB] stage=meta event=loaded seq=1 copy=A epoch=1 state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
 [ARGUS-AB] stage=meta event=both_copies_valid copy=A detail="both copies valid, newest (epoch,seq) wins"
-[ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=272959984689359487 pending_floor=0
+[ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=6690464874992733429 pending_floor=0
 [ARGUS-AB] stage=confirm event=absent
 [ARGUS-LOADER] stage=manifest event=parsed bytes=473 fmt_version=1 manifest_version=1 slot=A slot_generation=1 security_version=2 min_loader_version=3 issued_counter=1
 [ARGUS-LOADER] stage=manifest event=digests payload_digest=88ceada24c9ff64a297bb25f2a7fcc1fda798649a5f041e8fefccf415026ed87 kernel_digest=a3111eb26081180cd96d996488d945dffbf3f28864fb0671703c9e67c29113ea config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0
@@ -188,14 +188,14 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
 [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
 [ARGUS-LOADER] stage=config result=MATCH path=\ARGUS\BOOT.CFG sha256=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 bytes=120
-[ARGUS-LOADER] stage=kernel-read event=ok path=\ARGUS\SLOT\A\KERNEL.ELF bytes=1332872 buffer=0x575b018
-[ARGUS-LOADER] stage=reserve index=4 kind=kernel_file_buffer start=0x575b018 len=0x145688 end=0x58a06a0
+[ARGUS-LOADER] stage=kernel-read event=ok path=\ARGUS\SLOT\A\KERNEL.ELF bytes=1332872 buffer=0x575a018
+[ARGUS-LOADER] stage=reserve index=4 kind=kernel_file_buffer start=0x575a018 len=0x145688 end=0x589f6a0
 [ARGUS-LOADER] stage=kernel-digest result=MATCH sha256=a3111eb26081180cd96d996488d945dffbf3f28864fb0671703c9e67c29113ea bytes=1332872 source=signed_manifest
 [ARGUS-LOADER] stage=elf-validate result=ACCEPT entry=0x1000000 segments=4 phnum=6 image_bytes=27863
 [ARGUS-AB] stage=commit event=begin step=W9 seq=2 target=B offset=0x1000 bytes=4096
 [ARGUS-AB] stage=commit event=flushed step=W9 seq=2 target=B attempt=1
 [ARGUS-AB] stage=commit event=verified step=W9 seq=2 target=B attempt=1
-[ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0xacab4419cb4afd3f prev_confirmed=0
+[ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0xb6af002c23c75325 prev_confirmed=0
 [ARGUS-LOADER] stage=initrd event=loaded path=\INITRD.BIN phys=0x6171000 len=0x1000 pages=1
 [ARGUS-LOADER] stage=initrd-digest result=MATCH sha256=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 bytes=4096
 [ARGUS-LOADER] stage=elf-load segment=0 paddr=0x1000000 vaddr=0x1000000 file_offset=0x1000 filesz=0x48cf memsz=0x48cf flags=0x5
@@ -207,8 +207,8 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=elf-load segment=2 result=COPIED dst=0x1006ac8 from_file=0x7ac8 zero_filled=0x0
 [ARGUS-LOADER] stage=elf-load segment=3 result=COPIED dst=0x1006bd0 from_file=0x7bd0 zero_filled=0x4048
 [ARGUS-LOADER] stage=bootinfo event=image_hashed segments=4 bytes=27863 sha256=a4beb27a3178cd2e6aa6783f15814166e77d17372b7d42a7b95387634262da10 source=copied_memory
-[ARGUS-LOADER] stage=bootinfo field=confirm expected=1 fmt=1 slot=A milestone=1 ab_seq=2 ab_epoch=1 security_version=2 slot_generation=1 nonce=0xacab4419cb4afd3f
-[ARGUS-LOADER] stage=bootinfo field=memory_map count=127 capacity=192 desc_size=48 map_key=0xaef
+[ARGUS-LOADER] stage=bootinfo field=confirm expected=1 fmt=1 slot=A milestone=1 ab_seq=2 ab_epoch=1 security_version=2 slot_generation=1 nonce=0xb6af002c23c75325
+[ARGUS-LOADER] stage=bootinfo field=memory_map count=127 capacity=192 desc_size=48 map_key=0xaed
 [ARGUS-LOADER] stage=bootinfo field=acpi present=1 rsdp=0x7b7e014 revision=2 checksum=0x00
 [ARGUS-LOADER] stage=bootinfo field=framebuffer phys=0x80000000 width=1920 height=1080 stride=1920 format=BGRx8 size=0x7e9000
 [ARGUS-LOADER] stage=bootinfo field=initrd phys=0x6171000 len=0x1000
@@ -217,12 +217,11 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=bootinfo field=boot_slot value=0 boot_reason=cold_boot
 [ARGUS-LOADER] stage=bootinfo field=debug_serial port=0x3f8 baud=115200 present=1
 [ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
-[ARGUS-LOADER] stage=bootmenu event=default path=\ARGUS\BOOTMENU.CFG reason=not_found theme=ember source=default
-[ARGUS-LOADER] stage=bootmenu event=painted path=\ARGUS\BOOTMENU.CFG canvas=1920x1080 atlas=host-generated theme=ember source=default
-[ARGUS-LOADER] stage=bootmenu event=hold result=timeout hold_ms=2000 action=launch_default
-[ARGUS-LOADER] stage=exit-boot-services event=attempt n=1 map_key=0xaef
-[ARGUS-LOADER] stage=exit-boot-services event=attempt n=2 map_key=0xb58
-[ARGUS-LOADER] stage=exit-boot-services result=EFI_SUCCESS status=0x0 map_key=0xb58
-[ARGUS-LOADER] stage=bootinfo event=sealed address=0x590b000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0x1e7ec00e flags=0x1c
-[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x590b000 abi=sysv-x86_64 arg0=rdi checksum=0x1e7ec00e
-qemu-system-x86_64: terminating on signal 15 from pid 105692 (timeout)
+[ARGUS-LOADER] stage=bootmenu event=present path=\ARGUS\BOOTMENU.CFG bytes=4 theme=log source=config
+[ARGUS-LOADER] stage=bootmenu event=skipped path=\ARGUS\BOOTMENU.CFG reason=log_requested theme=log source=config
+[ARGUS-LOADER] stage=exit-boot-services event=attempt n=1 map_key=0xaed
+[ARGUS-LOADER] stage=exit-boot-services event=attempt n=2 map_key=0xb5c
+[ARGUS-LOADER] stage=exit-boot-services result=EFI_SUCCESS status=0x0 map_key=0xb5c
+[ARGUS-LOADER] stage=bootinfo event=sealed address=0x590a000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0x9a58fcea flags=0x1c
+[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x590a000 abi=sysv-x86_64 arg0=rdi checksum=0x9a58fcea
+qemu-system-x86_64: terminating on signal 15 from pid 132821 (timeout)
