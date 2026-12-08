@@ -235,10 +235,13 @@ pub fn read_file(
 
 /// Write a two-copy record file (`FLOOR`, `CONFIRM`).
 ///
-/// The second copy is written first, so a power cut in the middle leaves the
-/// first copy holding the previous value and the reader still finds a valid
-/// record with the highest sequence number. That ordering is the entire reason
-/// these files are 4096 bytes instead of 24.
+/// Copy 2 (offset `0x800`) is written first and flushed, so a power cut in the
+/// middle leaves copy 1 (offset 0) holding the previous value and the reader
+/// still finds a valid record with the highest sequence number. That ordering
+/// is the entire reason these files are 4096 bytes instead of 24 — and the
+/// flush is what makes it an ordering rather than an intention: without it both
+/// writes sit in the firmware's cache together and `close` is the only thing
+/// that deposits either of them.
 pub fn write_two_copy_file(
     bs: &BootServices,
     sfs: *mut SimpleFileSystem,
@@ -250,10 +253,14 @@ pub fn write_two_copy_file(
 
 /// The same writer, with a power-cut step marker before each copy.
 ///
-/// `mark_first` goes out before the first copy written (offset 0x800) and
-/// `mark_second` before the second (offset 0). A marker of 0 means "no marker",
+/// `mark_first` goes out before copy 2 (offset `0x800`) is written and
+/// `mark_second` before copy 1 (offset 0). A marker of 0 means "no marker",
 /// which is what the CONFIRM file uses: only the FLOOR has a place in the
 /// matrix (`boot-ab-v1.md` §10, W7a/W7b).
+///
+/// Copy 2 is flushed before `mark_second` goes out, so a cut at that marker
+/// really does leave copy 2 new and durable and copy 1 still at its previous
+/// value.
 pub fn write_two_copy_marked(
     _bs: &BootServices,
     sfs: *mut SimpleFileSystem,
@@ -300,7 +307,8 @@ pub fn write_two_copy_marked(
         return Err("open_for_write_failed");
     }
 
-    // Copy 1 (the second one) first, then copy 0.
+    // Copy 2 (offset 0x800) first, then copy 1 (offset 0): copy 1 is the one
+    // that must survive a cut in the middle.
     let half = FILE_SIZE / 2;
     for (offset, mark) in [(half, mark_first), (0usize, mark_second)] {
         if mark != 0 {
@@ -323,6 +331,18 @@ pub fn write_two_copy_marked(
             // SAFETY: as above.
             unsafe { ((*file).close)(file) };
             return Err("write_failed");
+        }
+        if offset == half {
+            // The durability boundary: copy 2 on the medium before the marker
+            // for copy 1 goes out. `close` alone flushes at the very end, which
+            // would put both copies inside one unflushed window.
+            // SAFETY: `file` is live and ours.
+            let s = unsafe { ((*file).flush)(file) };
+            if is_error(s) {
+                // SAFETY: as above.
+                unsafe { ((*file).close)(file) };
+                return Err("flush_failed");
+            }
         }
     }
 

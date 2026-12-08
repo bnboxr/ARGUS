@@ -2830,20 +2830,42 @@ fn floor_pending_step(
 
     // What shape is the floor file in? A cut between its two copies is
     // visible here, and it is worth a line of its own.
+    //
+    // Copy numbering, here and in `tests/ab-meta.py`: copy 1 is offset 0,
+    // copy 2 is offset `COPY_STRIDE` (0x800). `write_two_copy_marked` writes
+    // copy 2 first and flushes it, so a cut at the W7a marker leaves copy 2
+    // new and copy 1 still at its previous value.
     let mut floor_now = floor_now;
+    // Which copy the floor being raised *from* came out of: the valid one with
+    // the highest sequence, exactly the choice `floor::parse_floor_file` makes.
+    // 0 means no copy was readable - the file is absent, nothing to raise from.
+    let mut source_copy = 0u8;
     if let Ok((buf, len)) = security::read_file(bs, volume, security::FLOOR_PATH, 64 * 1024) {
         // SAFETY: pool buffer of `len` initialised bytes.
         let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
         if bytes.len() >= floor::COPY_STRIDE * 2 {
             let c1 = floor::parse_floor_copy(&bytes[..floor::COPY_STRIDE]);
             let c2 = floor::parse_floor_copy(&bytes[floor::COPY_STRIDE..floor::COPY_STRIDE * 2]);
+            // The copy the reader would take, for the `event=raised` line below.
+            source_copy = match (c1, c2) {
+                (Some(a), Some(b)) => {
+                    if b.seq > a.seq {
+                        2
+                    } else {
+                        1
+                    }
+                }
+                (Some(_), None) => 1,
+                (None, Some(_)) => 2,
+                (None, None) => 0,
+            };
             match (c1, c2) {
                 (Some(a), Some(b)) if a.floor != b.floor => {
                     let _ = writeln!(
                         ser,
-                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 1 written, copy 2 not\""
+                        "[ARGUS-AB] stage=floor event=pending retry=1 detail=\"floor copy 2 written, copy 1 not\" copy1={} copy2={}",
+                        a.floor, b.floor
                     );
-                    let _ = (a.floor, b.floor);
                 }
                 (Some(a), None) => {
                     let _ = writeln!(
@@ -2881,8 +2903,8 @@ fn floor_pending_step(
             Ok(()) => {
                 let _ = writeln!(
                     ser,
-                    "[ARGUS-AB] stage=floor event=raised from={} to={} trigger=pending_floor copy=1",
-                    floor_now, pending
+                    "[ARGUS-AB] stage=floor event=raised from={} to={} trigger=pending_floor copy={}",
+                    floor_now, pending, source_copy
                 );
                 floor_now = pending;
             }

@@ -355,7 +355,10 @@ expect_line "W6b new default slot, journal set" 'state=STABLE default=B'
 expect_line "W6b floor raised from the journal" 'stage=floor event=raised'
 row_close
 
-# --- W7: the floor, copy 1 then copy 2 -------------------------------------
+# --- W7: the floor, copy 2 then copy 1 -------------------------------------
+# Copy numbering: copy 1 is offset 0, copy 2 is offset 0x800. The writer writes
+# copy 2 first and flushes it before the 0x18 marker, so a cut there leaves the
+# new value durable in copy 2 and the previous value untouched in copy 1.
 row_open "W7 (a)" "real power cut between the two floor copies (port 0xF4 = 0x18)"
 dir="$WORK/w7a"; img="$(fresh "$dir" --hook)"
 python3 "$META" write "$dir/base.meta" --seq 43 --state STABLE --default B --last-good B \
@@ -363,9 +366,11 @@ python3 "$META" write "$dir/base.meta" --seq 43 --state STABLE --default B --las
 put_meta "$img" "$dir/base.meta"
 cut "$dir" 0x18 w7a
 expect_status "$CUT_RC" 0 "W7a VM cut between the floor copies"
-expect_contains "$dir/w7a.cut.log" "stage=floor event=raised" "W7a copy 1 was written"
+# The cut lands inside the writer, before it returns: no `event=raised` line can
+# exist in this log. What the next boot has to find is copy 2 new, copy 1 old.
 next_boot "$dir" w7a
-expect_line "W7a copy 1 written, copy 2 not" 'stage=floor event=pending retry=1 detail="floor copy 1 written, copy 2 not"'
+expect_line "W7a copy 2 written, copy 1 old" 'stage=floor event=pending retry=1 detail="floor copy 2 written, copy 1 not" copy1=1 copy2=2'
+expect_line "W7a the flushed copy already carries the raise" 'stage=floor event=already_raised floor=2 pending=2'
 row_close
 
 row_open "W7 (b)" "[SIMULAT] sector tear at 16 B in floor copy 2"
