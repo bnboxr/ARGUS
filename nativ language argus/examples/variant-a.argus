@@ -1,0 +1,21 @@
+[[start]]
+[[effects io]]
+[[region bump : (n:u64) -> (m:u64) !none]]
+  n, 1:u64 >> add! >> m
+[[end]]
+[[region climb : (k:u64) -> (out:u64) !none]]
+  k, 9:u64 >> lt >> under
+  under >> fork >> more, done
+  [[more]]
+    k >> bump >> k2
+    k2 >> reenter climb
+  [[end]]
+  [[done]]
+    k >> out
+  [[end]]
+[[end]]
+0:u64 >> climb >> total
+total, 9:u64 >> eq >> ok
+ok >> status >> code
+code >> !exit
+[[end]]

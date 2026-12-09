@@ -1,0 +1,13 @@
+{
+  "name": "argus-seed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ARGUS seed compiler: typed value graphs with the full integer surface -> x86-64 ELF, no assembler or linker",
+  "scripts": {
+    "compile": "bun run src/cli.ts",
+    "test": "bun run test/run-tests.ts && bun run test/int-tests.ts",
+    "test:raw": "bun run test/raw-tests.ts",
+    "test:ints": "bun run test/int-tests.ts"
+  }
+}
