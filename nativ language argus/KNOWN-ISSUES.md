@@ -2,6 +2,13 @@
 
 Sursa: inventarul de limbaj al agentului de specificație (sesiune d7a9f70e) și auditul de securitate (sesiune 219406cb), citire statică a codului la commit f265d32. Fiecare punct are nevoie de un test care îl închide.
 
+## STARE (actualizat după commit ba188dd)
+
+- **R1 — REPARAT.** Verificat prin rulare: programul cu braț care reintră dă acum `exit=70`. Tipul operandului vine din rezolvarea corectă pe cale, nu din harta plată.
+- **R2 — REPARAT (prin respingere).** `!exit` în braț dă acum diagnostic cu locație: `7:12: error: !exit inside a fork arm is not supported yet`. Implementarea reală a ieșirii pe braț rămâne feature de programat.
+- **R3 — DESCHIS.** Reproducere: regiune care nu se întoarce, neapelată, care nu leagă portul de rezultat →
+  `ice2.argus:1:1: error: internal compiler error: internal: no slot for 'r' at line 3`.
+
 ## REPRODUS PRIN EXECUȚIE (nu mai e ipoteză)
 
 **R1 — Overflow verificat, dezactivat tăcut (critic).** Program idiomatic (braț de buclă care reintră + braț care cade prin), `200:u8 + 100:u8`:

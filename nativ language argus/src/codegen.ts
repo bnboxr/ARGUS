@@ -118,7 +118,6 @@ class Emitter {
 interface Fn {
   /** name -> slot number; slot n lives at [rbp - 8n]. */
   slots: Map<string, number>;
-  types: Map<string, Type>;
   params: Port[];
   /** reenter target: the label just after the prologue. */
   bodyLabel: string | null;
@@ -186,8 +185,11 @@ export function generateX86_64(
     return -slot * 8;
   };
 
-  const typeOf = (fn: Fn, o: Operand): Type =>
-    o.kind === "literal" ? o.type : (fn.types.get(o.name) ?? "unknown");
+  // The type of an operand is the one the checker resolved at this very use,
+  // on the path that reaches it — never a per-name guess. This is what picks
+  // the overflow test, so it has to be the binding the value really has.
+  const typeOf = (o: Operand): Type =>
+    o.kind === "literal" ? o.type : (checked.operandTypes.get(o) ?? "unknown");
 
   const load = (fn: Fn, reg: "rax" | "rcx", op: Operand): void => {
     const isRax = reg === "rax";
@@ -284,7 +286,7 @@ export function generateX86_64(
     const b = node.operands[1];
 
     const intTypeOf = (o: Operand): IntType => {
-      const t = typeOf(fn, o);
+      const t = typeOf(o);
       if (!isIntType(t)) throw new Error(`internal: ${node.op} operand is ${t}, not an integer`);
       return t;
     };
@@ -540,7 +542,6 @@ export function generateX86_64(
 
   const entryFn: Fn = {
     slots: entrySlots,
-    types: checked.graphTypes,
     params: [],
     bodyLabel: null,
     scratchBase: entrySlots.size,
@@ -588,7 +589,6 @@ export function generateX86_64(
     const frame = align16((slots.size + scratch) * 8) + 8;
     const fn: Fn = {
       slots,
-      types: info.types,
       params: def.params,
       bodyLabel: `body:${def.name}`,
       scratchBase: slots.size,

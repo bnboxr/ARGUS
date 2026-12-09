@@ -38,21 +38,25 @@ function isIntegral(t: Type): boolean {
 
 export interface RegionCheck {
   def: RegionDef;
-  /** Every name bound anywhere in the region, with its type. */
-  types: Map<string, Type>;
   /** False when every path reenters, i.e. the region never returns. */
   returns: boolean;
 }
 
 export interface CheckResult {
-  graphTypes: Map<string, Type>;
   regions: Map<string, RegionCheck>;
+  /**
+   * The type of every operand at the point where it is used, resolved on the
+   * path that actually reaches that use. This — not a per-name map — is what
+   * code generation reads: a name may be bound with different types on
+   * different paths (an arm that reenters versus one that falls through), and
+   * only the binding that reaches the use may decide the overflow test.
+   */
+  operandTypes: Map<Operand, Type>;
 }
 
 interface Ctx {
   regionName: string | null;
   effects: Set<string>;
-  types: Map<string, Type>;
 }
 
 /** Does this statement list reach the end of its block? */
@@ -93,7 +97,7 @@ export function check(prog: Program, file: string): CheckResult {
           : `region '${def.name}' declares ${def.results.length} result ports — a region returns exactly one in this seed`,
       );
     }
-    regions.set(def.name, { def, types: new Map(), returns: fallsThrough(def.body) });
+    regions.set(def.name, { def, returns: fallsThrough(def.body) });
   }
 
   // --- recursion: region calls must be acyclic -----------------------------
@@ -137,23 +141,30 @@ export function check(prog: Program, file: string): CheckResult {
   }
 
   // --- bodies --------------------------------------------------------------
+  const operandTypes = new Map<Operand, Type>();
   const resolve = (o: Operand, env: Map<string, Type>): Type => {
-    if (o.kind === "literal") return o.type;
-    const t = env.get(o.name);
-    if (t === undefined) {
-      err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
-      return "unknown";
+    let t: Type;
+    if (o.kind === "literal") {
+      t = o.type;
+    } else {
+      const bound = env.get(o.name);
+      if (bound === undefined) {
+        err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
+        t = "unknown";
+      } else {
+        t = bound;
+      }
     }
+    operandTypes.set(o, t);
     return t;
   };
 
-  const bind = (name: string, ty: Type, at: { line: number; col: number }, env: Map<string, Type>, ctx: Ctx) => {
+  const bind = (name: string, ty: Type, at: { line: number; col: number }, env: Map<string, Type>) => {
     if (env.has(name)) {
       err(at.line, at.col, `duplicate value name '${name}' in this region`);
       return;
     }
     env.set(name, ty);
-    if (!ctx.types.has(name)) ctx.types.set(name, ty);
   };
 
   const checkArgs = (
@@ -324,13 +335,13 @@ export function check(prog: Program, file: string): CheckResult {
         case "node": {
           const ts = s.operands.map((o) => resolve(o, env));
           const rt = checkOperation(s, ts);
-          bind(s.target, rt, s, env, ctx);
+          bind(s.target, rt, s, env);
           break;
         }
 
         case "bind": {
           const t = resolve(s.operand, env);
-          bind(s.target, t, s, env, ctx);
+          bind(s.target, t, s, env);
           break;
         }
 
@@ -353,7 +364,7 @@ export function check(prog: Program, file: string): CheckResult {
           if (s.targets.length !== info.def.results.length) {
             err(s.line, s.col, `region '${s.region}' returns ${info.def.results.length} result(s), but ${s.targets.length} name(s) were given`);
           } else {
-            s.targets.forEach((t, k) => bind(t, info.def.results[k]!.type, s, env, ctx));
+            s.targets.forEach((t, k) => bind(t, info.def.results[k]!.type, s, env));
           }
           break;
         }
@@ -422,12 +433,10 @@ export function check(prog: Program, file: string): CheckResult {
     const env = new Map<string, Type>();
     for (const p of info.def.params) {
       env.set(p.name, p.type);
-      info.types.set(p.name, p.type);
     }
     const ctx: Ctx = {
       regionName: info.def.name,
       effects: info.def.effects,
-      types: info.types,
     };
     const falls = checkBody(info.def.body, env, ctx);
     if (falls) {
@@ -451,9 +460,8 @@ export function check(prog: Program, file: string): CheckResult {
   }
 
   // --- graph body ----------------------------------------------------------
-  const graphTypes = new Map<string, Type>();
   const graphEnv = new Map<string, Type>();
-  const graphCtx: Ctx = { regionName: null, effects: prog.effects, types: graphTypes };
+  const graphCtx: Ctx = { regionName: null, effects: prog.effects };
   const graphFalls = checkBody(prog.body, graphEnv, graphCtx);
   if (!graphFalls) {
     err(prog.exit.line, prog.exit.col, "the graph body never reaches !exit — every path reenters");
@@ -472,5 +480,5 @@ export function check(prog: Program, file: string): CheckResult {
   }
 
   if (diags.length > 0) throw new CompileError(file, diags);
-  return { graphTypes, regions };
+  return { regions, operandTypes };
 }

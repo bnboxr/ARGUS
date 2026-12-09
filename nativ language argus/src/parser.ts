@@ -316,7 +316,7 @@ class Parser {
     this.regionResults = prescanRegions(lines);
   }
 
-  fail(tok: Token | undefined, message: string): never {
+  fail(tok: { line: number; col: number } | undefined, message: string): never {
     const t = tok ?? this.lines[this.lines.length - 1]?.[0];
     throw new CompileError(this.file, [{ line: t?.line ?? 1, col: t?.col ?? 1, message }]);
   }
@@ -718,7 +718,16 @@ class Parser {
         this.fail(tag, `expected arm [[${expected}]], found [[${tag.text}]] — arms follow the order named after 'fork'`);
       }
       this.i += 1;
-      const { stmts } = this.parseBody(regionName);
+      const { stmts, exit } = this.parseBody(regionName);
+      if (exit) {
+        // A `!exit` inside an arm cannot be honoured yet: the graph leaves
+        // through the single !exit of its body. Dropping it silently would
+        // compile an arm into nothing, so the source is rejected instead.
+        this.fail(
+          { line: exit.line, col: exit.col },
+          "!exit inside a fork arm is not supported yet — the graph ends with one !exit after the fork",
+        );
+      }
       arms.push({ name: tag.text, body: stmts, line: tag.line, col: tag.col });
     }
 

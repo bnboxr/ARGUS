@@ -954,5 +954,71 @@ o >> !exit
   0,
 );
 
+// --- regressions: the type of a name comes from the binding that reaches the
+// use site, not from a flat per-region "first bind wins" map (FIX-P1 R1).
+// Each program binds the same name in an arm that reenters (never reaching the
+// use) and in the arm that falls through (the one that does).
+
+const forkShape = (loopBind: string, doneBody: string, result: string, tail: string): string => `[[start]]
+[[region spin : (n:u64) -> (${result}) !none]]
+  n, 0:u64 >> gt >> more
+  more >> fork >> loop, done
+  [[loop]]
+    ${loopBind}
+    n, 1:u64 >> sub! >> next
+    next >> reenter spin
+  [[end]]
+  [[done]]
+    ${doneBody}
+  [[end]]
+[[end]]
+1:u64 >> spin >> out
+${tail}
+[[end]]
+`;
+
+runExit(
+  "R1: a reenter arm's u64 binding must not mask u8 overflow",
+  forkShape("n >> x", "200:u8 >> x\n    x, 100:u8 >> add! >> r", "r:u8", "out >> !exit"),
+  OVERFLOW,
+);
+
+runExit(
+  "R1: a reenter arm's u8 binding must not narrow u64 arithmetic",
+  forkShape(
+    "7:u8 >> x",
+    "300:u64 >> x\n    x, 0:u64 >> add! >> y\n    y, 300:u64 >> eq >> r",
+    "r:bool",
+    "out >> status >> code\ncode >> !exit",
+  ),
+  0,
+);
+
+runExit(
+  "R1: u8 sub! underflow in the same fork shape traps",
+  forkShape("-1:i64 >> x", "0:u8 >> x\n    x, 1:u8 >> sub! >> r", "r:u8", "out >> !exit"),
+  OVERFLOW,
+);
+
+// --- regression: `!exit` inside a fork arm is rejected, never dropped
+// silently (FIX-P1 R2).
+
+reject(
+  "R2: !exit inside a fork arm is rejected, not dropped",
+  `[[start]]
+1:u64, 0:u64 >> eq >> t
+t >> fork >> a, b
+[[a]]
+  7:u64 >> !exit
+[[end]]
+[[b]]
+  1:u64 >> code
+[[end]]
+code >> !exit
+[[end]]
+`,
+  /5:12: error: !exit inside a fork arm is not supported yet/,
+);
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
