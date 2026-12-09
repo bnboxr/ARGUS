@@ -25,3 +25,20 @@ export class CompileError extends Error {
 export function formatDiag(file: string, d: Diag): string {
   return `${file}:${d.line}:${d.col}: error: ${d.message}`;
 }
+
+/**
+ * A failure raised outside the checker that still knows where in the source it
+ * happened. It reaches the user as a normal located diagnostic — the same
+ * shape as any other error — never as a panic and never at 1:1.
+ */
+export class LocatedError extends Error {
+  readonly line: number;
+  readonly col: number;
+
+  constructor(line: number, col: number, message: string) {
+    super(message);
+    this.name = "LocatedError";
+    this.line = line;
+    this.col = col;
+  }
+}

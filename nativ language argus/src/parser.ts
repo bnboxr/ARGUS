@@ -401,6 +401,7 @@ class Parser {
     const tag = r.expect("tagopen", "expected [[region");
     if (tag.text !== "region") this.fail(tag, "expected [[region");
     const nameTok = r.expect("ident", "expected the region name after [[region");
+    this.checkName(nameTok, "a region");
     if (RESERVED.has(nameTok.text)) {
       this.fail(nameTok, `'${nameTok.text}' is reserved and cannot name a region`);
     }
@@ -424,12 +425,23 @@ class Parser {
     };
   }
 
+  /**
+   * A type name is never a name: `u64`, `bool` and `status` are the words that
+   * name types, so they cannot name a value, a port, an arm or a region.
+   */
+  checkName(tok: Token, what: string): void {
+    if ((TYPE_NAMES as readonly string[]).includes(tok.text)) {
+      this.fail(tok, `'${tok.text}' is a type name and cannot name ${what}`);
+    }
+  }
+
   parsePorts(r: LineReader, what: string): Port[] {
     r.expect("lparen", `expected '(' before the ${what} ports`);
     const ports: Port[] = [];
     if (r.peek()?.kind !== "rparen") {
       for (;;) {
         const nameTok = r.expect("ident", `expected a ${what} port name`);
+        this.checkName(nameTok, `a ${what} port`);
         r.expect("colon", `expected ':' after port '${nameTok.text}'`);
         const tyTok = r.expect("ident", `expected a type after '${nameTok.text}:'`);
         if (!(TYPE_NAMES as readonly string[]).includes(tyTok.text)) {
@@ -580,13 +592,14 @@ class Parser {
 
     if (opTok.text === "fork") {
       r.expect("gtgt", "expected '>>' after 'fork' before the arm names");
-      const names: string[] = [r.expect("ident", "expected an arm name after 'fork >>'").text];
+      const nameToks: Token[] = [r.expect("ident", "expected an arm name after 'fork >>'")];
       while (r.peek()?.kind === "comma") {
         r.next();
-        names.push(r.expect("ident", "expected an arm name after ','").text);
+        nameToks.push(r.expect("ident", "expected an arm name after ','"));
       }
+      for (const tok of nameToks) this.checkName(tok, "an arm");
       r.endOfLine();
-      return this.parseFork(operands, names, opTok, regionName);
+      return this.parseFork(operands, nameToks.map((t) => t.text), opTok, regionName);
     }
 
     // Conversions name the type they produce: `x >> zext u16 >> y`.
@@ -603,6 +616,7 @@ class Parser {
       }
       r.expect("gtgt", `expected '>>' after '${opTok.text} ${tyTok.text}'`);
       const targetTok = r.expect("ident", "expected a value name after '>>'");
+      this.checkName(targetTok, "a value");
       if (targetTok.text.endsWith("!")) {
         this.fail(targetTok, `'${targetTok.text}' is not a valid value name`);
       }
@@ -621,6 +635,7 @@ class Parser {
     if ((OPERATIONS as readonly string[]).includes(opTok.text)) {
       r.expect("gtgt", `expected '>>' after '${opTok.text}'`);
       const targetTok = r.expect("ident", "expected a value name after '>>'");
+      this.checkName(targetTok, "a value");
       if (targetTok.text.endsWith("!")) {
         this.fail(targetTok, `'${targetTok.text}' is not a valid value name`);
       }
@@ -640,6 +655,7 @@ class Parser {
       if (this.regionResults.has(opTok.text)) {
         this.fail(opTok, `region '${opTok.text}' returns a result — name it after '>>'`);
       }
+      this.checkName(opTok, "a value");
       if (RESERVED.has(opTok.text)) {
         this.fail(opTok, `'${opTok.text}' is reserved and cannot name a value`);
       }
@@ -660,17 +676,18 @@ class Parser {
 
     if (this.regionResults.has(opTok.text)) {
       r.expect("gtgt", `expected '>>' after region '${opTok.text}' to name its result`);
-      const targets: string[] = [r.expect("ident", "expected a value name for the region result").text];
+      const targetToks: Token[] = [r.expect("ident", "expected a value name for the region result")];
       while (r.peek()?.kind === "comma") {
         r.next();
-        targets.push(r.expect("ident", "expected a value name after ','").text);
+        targetToks.push(r.expect("ident", "expected a value name after ','"));
       }
+      for (const tok of targetToks) this.checkName(tok, "a value");
       r.endOfLine();
       return {
         kind: "call",
         operands,
         region: opTok.text,
-        targets,
+        targets: targetToks.map((t) => t.text),
         line: line[0]!.line,
         col: line[0]!.col,
       };

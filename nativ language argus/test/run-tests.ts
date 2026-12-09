@@ -739,6 +739,24 @@ v >> !exit
   /never returns \(every path reenters\), so it cannot be called/,
 );
 
+// R3: a region whose every path reenters never produces its result port. The
+// generator used to emit a fall-through return for it and the compiler answered
+// with "1:1: internal compiler error"; it is a located diagnostic at the region.
+expectLocatedRejection(
+  "R3: a region that never returns and never binds its result port",
+  `[[start]]
+[[effects io]]
+[[region idle : (n:u64) -> (r:u64) !none]]
+  n >> reenter idle
+[[end]]
+1:u64, 1:u64 >> eq >> ok
+ok >> status >> code
+code >> !exit
+[[end]]
+`,
+  /:3:10: error: region 'idle' never returns \(every path reenters\), so its result port 'r' is never bound$/,
+);
+
 reject(
   "region call missing the result name",
   `[[start]]

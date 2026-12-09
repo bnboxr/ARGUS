@@ -439,7 +439,20 @@ export function check(prog: Program, file: string): CheckResult {
       effects: info.def.effects,
     };
     const falls = checkBody(info.def.body, env, ctx);
-    if (falls) {
+    if (!falls) {
+      // No path reaches the end of the region, so the result port is never
+      // produced. That is a diagnostic at the region, not a code generator
+      // surprise: there is no value to return and nothing to fall through to.
+      for (const rp of info.def.results) {
+        if (!env.has(rp.name)) {
+          err(
+            info.def.line,
+            info.def.col,
+            `region '${info.def.name}' never returns (every path reenters), so its result port '${rp.name}' is never bound`,
+          );
+        }
+      }
+    } else {
       for (const rp of info.def.results) {
         const t = env.get(rp.name);
         if (t === undefined) {
@@ -472,7 +485,7 @@ export function check(prog: Program, file: string): CheckResult {
     err(
       prog.exit.line,
       prog.exit.col,
-      `!exit expects a status value (the result of 'status'), got ${exitType}`,
+      `!exit expects a status value (a 'status', or a u8 or u64 exit code), got ${exitType}`,
     );
   }
   if (!prog.effects.has("io")) {

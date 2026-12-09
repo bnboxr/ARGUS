@@ -8,7 +8,7 @@
 import { check } from "./checker";
 import { generateX86_64, type Profile } from "./codegen";
 import { buildElf64 } from "./elf";
-import { CompileError } from "./diagnostics";
+import { CompileError, LocatedError } from "./diagnostics";
 import { lex } from "./lexer";
 import { parse } from "./parser";
 
@@ -30,9 +30,14 @@ export function compile(source: string, file: string, profile: Profile = "linux"
   try {
     code = generateX86_64(program, checked, profile).code;
   } catch (err) {
-    // A checked program must always generate; anything else is a compiler bug,
-    // and even a bug leaves the user with a located diagnostic, never a panic.
+    // A checked program must always generate; anything else is a compiler bug.
+    // Even a bug leaves the user with a located diagnostic, never a panic: a
+    // failure that knows its source position is reported there, as a normal
+    // error; only a failure with no position at all falls back to 1:1.
     if (err instanceof CompileError) throw err;
+    if (err instanceof LocatedError) {
+      throw new CompileError(file, [{ line: err.line, col: err.col, message: err.message }]);
+    }
     throw new CompileError(file, [
       { line: 1, col: 1, message: `internal compiler error: ${(err as Error).message}` },
     ]);

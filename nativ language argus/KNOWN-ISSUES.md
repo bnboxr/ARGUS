@@ -6,8 +6,9 @@ Sursa: inventarul de limbaj al agentului de specificație (sesiune d7a9f70e) și
 
 - **R1 — REPARAT.** Verificat prin rulare: programul cu braț care reintră dă acum `exit=70`. Tipul operandului vine din rezolvarea corectă pe cale, nu din harta plată.
 - **R2 — REPARAT (prin respingere).** `!exit` în braț dă acum diagnostic cu locație: `7:12: error: !exit inside a fork arm is not supported yet`. Implementarea reală a ieșirii pe braț rămâne feature de programat.
-- **R3 — DESCHIS.** Reproducere: regiune care nu se întoarce, neapelată, care nu leagă portul de rezultat →
-  `ice2.argus:1:1: error: internal compiler error: internal: no slot for 'r' at line 3`.
+- **R3 — REPARAT.** Reproducere: regiune care nu se întoarce, neapelată, care nu leagă portul de rezultat → acum
+  `ice2.argus:3:10: error: region 'idle' never returns (every path reenters), so its result port 'r' is never bound`.
+  Diagnostic la regiune, nu ICE; generatorul nu mai emite întoarcere prin cădere pentru o regiune care nu cade prin.
 
 ## REPRODUS PRIN EXECUȚIE (nu mai e ipoteză)
 
@@ -34,8 +35,8 @@ Cauza: `parser.ts:654` aruncă `exit`-ul returnat de `parseBody`; brațul se com
 
 ## P2 — suprafață confuză
 4. `[[effects none]]` se parsează și nu poate compila niciodată (`!exit` cere `io`). Feature mort — scos sau lămurit.
-5. Mesajul `!exit expects a status value` contrazice regula reală (acceptă `status`, `u8`, `u64`).
-6. Nume de tip (`u64`, `bool`, `status`) nu sunt rezervate: poți numi o valoare `u64`.
+5. ~~Mesajul `!exit expects a status value` contrazice regula reală (acceptă `status`, `u8`, `u64`).~~ REPARAT: mesajul numește regulile — `a 'status', or a u8 or u64 exit code`.
+6. ~~Nume de tip (`u64`, `bool`, `status`) nu sunt rezervate: poți numi o valoare `u64`.~~ REPARAT: numele de tip nu pot numi valori, porturi, brațe sau regiuni.
 7. Nume de braț: `start`/`end` nu pot fi nume de braț; spațierea `[[a ]]` e legală, `[[ a]]` nu.
 8. Efecte duplicate (`io, io`) acceptate tăcut; `none, none` respins.
 

@@ -26,6 +26,7 @@
 //             unwinding to the entry frame.
 
 import type { CheckResult } from "./checker";
+import { LocatedError } from "./diagnostics";
 import type { Arm, ForkStmt, Operand, Port, Program, RegionDef, Stmt, Type } from "./parser";
 import { isIntType, isSigned, maxOf, minOf, widthOf, type IntType } from "./types";
 
@@ -180,7 +181,10 @@ export function generateX86_64(
   const slotDisp = (fn: Fn, name: string, at: { line: number; col: number }): number => {
     const slot = fn.slots.get(name);
     if (slot === undefined) {
-      throw new Error(`internal: no slot for '${name}' at line ${at.line}`);
+      // The checker accepts a program only when every use has a binding on the
+      // path that reaches it, so this is a compiler bug — but it is reported
+      // where the use is, as a normal diagnostic, not as a panic at 1:1.
+      throw new LocatedError(at.line, at.col, `value '${name}' is not bound on the path that reaches this use`);
     }
     return -slot * 8;
   };
@@ -608,7 +612,9 @@ export function generateX86_64(
     emitStmts(fn, def.body);
 
     // Fall-through return: the result port, or nothing for a 0-result region.
-    if (def.results.length === 1) {
+    // A region that never returns (every path reenters) has no fall-through
+    // return to emit: the code above never reaches this point.
+    if (info.returns && def.results.length === 1) {
       const rp = def.results[0]!;
       load(fn, "rax", { kind: "ref", name: rp.name, line: rp.line, col: rp.col });
     }

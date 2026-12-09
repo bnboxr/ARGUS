@@ -864,7 +864,56 @@ reject(
 u16 >> !exit
 [[end]]
 `,
-  /'u16' is reserved and cannot name a value/,
+  /'u16' is a type name and cannot name a value/,
+);
+
+reject(
+  "a type name cannot name a value (u64)",
+  `[[start]]
+42:u64 >> bind >> u64
+u64 >> !exit
+[[end]]
+`,
+  /'u64' is a type name and cannot name a value/,
+);
+
+reject(
+  "a type name cannot name a region",
+  `[[start]]
+[[region bool : (n:u64) -> (r:u64) !none]]
+  n >> r
+[[end]]
+42:u64 >> !exit
+[[end]]
+`,
+  /'bool' is a type name and cannot name a region/,
+);
+
+reject(
+  "a type name cannot name an arm",
+  `[[start]]
+1:u64, 1:u64 >> eq >> b
+b >> fork >> status, u8
+[[status]]
+  1:u64 >> bind >> x
+[[end]]
+[[u8]]
+  1:u64 >> bind >> y
+[[end]]
+42:u64 >> !exit
+[[end]]
+`,
+  /'status' is a type name and cannot name an arm/,
+);
+
+reject(
+  "!exit message names the types it accepts",
+  `[[start]]
+1:u64, 1:u64 >> eq >> b
+b >> !exit
+[[end]]
+`,
+  /!exit expects a status value \(a 'status', or a u8 or u64 exit code\), got bool/,
 );
 
 reject(
