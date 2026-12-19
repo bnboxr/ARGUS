@@ -27,7 +27,19 @@
 
 import type { CheckResult } from "./checker";
 import { LocatedError } from "./diagnostics";
-import type { Arm, ForkStmt, Operand, Port, Program, RegionDef, Stmt, Type } from "./parser";
+import type {
+  Arm,
+  DeviceDef,
+  ForkStmt,
+  Operand,
+  Port,
+  Program,
+  RegOperand,
+  RegionDef,
+  RegisterDef,
+  Stmt,
+  Type,
+} from "./parser";
 import { isIntType, isSigned, maxOf, minOf, widthOf, type IntType } from "./types";
 
 // Checked-arithmetic failure codes. Each is a runtime error, reported as a
@@ -202,7 +214,71 @@ export function generateX86_64(
       e.u64(op.value);
       return;
     }
+    if (op.kind !== "ref") {
+      throw new LocatedError(op.line, op.col, "internal: a device register is not a value");
+    }
     loadMem(reg, slotDisp(fn, op.name, op));
+  };
+
+  // --- device accesses (variant A) -----------------------------------------
+  // A device block binds an address (`at`) and a register map (`offset`,
+  // `width`); the register's meaning never depends on the address. An access
+  // is exactly one load or store instruction at address + offset, emitted in
+  // program order — no fusion, no elimination, no motion across another
+  // access. That is the volatility rule, and the re-read test guards it.
+  const devices = new Map<string, DeviceDef>();
+  for (const d of prog.devices) if (!devices.has(d.name)) devices.set(d.name, d);
+
+  const regTarget = (o: RegOperand): { addr: bigint; reg: RegisterDef } => {
+    const dev = devices.get(o.device);
+    const reg = dev?.registers.find((r) => r.name === o.register);
+    if (!dev || !reg) {
+      throw new LocatedError(o.line, o.col, `internal: device register '${o.device}.${o.register}' was not checked`);
+    }
+    return { addr: dev.address + reg.offset, reg };
+  };
+
+  /** One volatile read: address into rax, then a single load, zero-extended. */
+  const emitRead = (o: RegOperand): void => {
+    const { addr, reg } = regTarget(o);
+    e.bytes(0x48, 0xb8); // mov rax, imm64 (the absolute address)
+    e.u64(addr);
+    switch (reg.width) {
+      case "u8":
+        e.bytes(0x0f, 0xb6, 0x00); // movzx eax, byte [rax]
+        break;
+      case "u16":
+        e.bytes(0x0f, 0xb7, 0x00); // movzx eax, word [rax]
+        break;
+      case "u32":
+        e.bytes(0x8b, 0x00); // mov eax, [rax]  (zero-extends to rax)
+        break;
+      case "u64":
+        e.bytes(0x48, 0x8b, 0x00); // mov rax, [rax]
+        break;
+    }
+  };
+
+  /** One volatile write: address into rcx, value into rax, then a single store. */
+  const emitWrite = (fn: Fn, target: RegOperand, value: Operand): void => {
+    const { addr, reg } = regTarget(target);
+    e.bytes(0x48, 0xb9); // mov rcx, imm64 (the absolute address)
+    e.u64(addr);
+    load(fn, "rax", value);
+    switch (reg.width) {
+      case "u8":
+        e.bytes(0x88, 0x01); // mov [rcx], al
+        break;
+      case "u16":
+        e.bytes(0x66, 0x89, 0x01); // mov [rcx], ax
+        break;
+      case "u32":
+        e.bytes(0x89, 0x01); // mov [rcx], eax
+        break;
+      case "u64":
+        e.bytes(0x48, 0x89, 0x01); // mov [rcx], rax
+        break;
+    }
   };
 
   const storeRax = (fn: Fn, name: string, at: { line: number; col: number }): void => {
@@ -234,6 +310,15 @@ export function generateX86_64(
       }
       case "fork": {
         emitFork(fn, s);
+        break;
+      }
+      case "write": {
+        const target = s.operands[0];
+        const value = s.operands[1];
+        if (!target || target.kind !== "reg" || !value) {
+          throw new LocatedError(s.line, s.col, "internal: write without a register and a value");
+        }
+        emitWrite(fn, target, value);
         break;
       }
     }
@@ -485,6 +570,14 @@ export function generateX86_64(
         // bool true (1) -> 0, bool false (0) -> 1.
         load(fn, "rax", a);
         e.bytes(0x83, 0xf0, 0x01); // xor eax, 1
+        break;
+      }
+
+      case "read": {
+        if (a.kind !== "reg") {
+          throw new LocatedError(node.line, node.col, "internal: read without a device register");
+        }
+        emitRead(a);
         break;
       }
 

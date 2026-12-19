@@ -18,14 +18,18 @@
 // All errors are collected so a single run reports everything it can.
 
 import { CompileError, type Diag } from "./diagnostics";
-import { INT_TYPES, isIntType, isSigned, widthOf } from "./types";
+import { INT_TYPES, MAX_U64, isIntType, isSigned, widthOf } from "./types";
 import type {
+  DeviceDef,
   ForkStmt,
   NodeStmt,
   Operand,
   Port,
   Program,
+  RegOperand,
+  RegWidth,
   RegionDef,
+  RegisterDef,
   Stmt,
   Type,
 } from "./parser";
@@ -73,6 +77,72 @@ export function check(prog: Program, file: string): CheckResult {
   const err = (line: number, col: number, message: string) => {
     diags.push({ line, col, message });
   };
+
+  // --- device table: binding clause + register map -------------------------
+  // The register map's meaning (offset, width, mode) never depends on the
+  // address clause. Geometry is checked against `span`; the address is used
+  // only when generating an access, never to decide what a register is.
+  const devices = new Map<string, DeviceDef>();
+  const registerMaps = new Map<string, Map<string, RegisterDef>>();
+  const widthBytes = (w: RegWidth): bigint => BigInt(Number(w.slice(1)) / 8);
+
+  for (const dev of prog.devices) {
+    if (devices.has(dev.name)) {
+      err(dev.line, dev.col, `duplicate device '${dev.name}'`);
+      continue;
+    }
+    devices.set(dev.name, dev);
+    const map = new Map<string, RegisterDef>();
+    registerMaps.set(dev.name, map);
+
+    if (dev.span === 0n) {
+      err(dev.line, dev.col, `device '${dev.name}' has span 0 — a device spans at least one byte`);
+    }
+    if (dev.address + dev.span > MAX_U64) {
+      err(dev.line, dev.col, `device '${dev.name}': address + span exceeds u64`);
+    }
+
+    for (const reg of dev.registers) {
+      if (map.has(reg.name)) {
+        err(reg.line, reg.col, `duplicate register '${reg.name}' in device '${dev.name}'`);
+        continue;
+      }
+      map.set(reg.name, reg);
+      const bytes = widthBytes(reg.width);
+      if (reg.offset % bytes !== 0n) {
+        err(
+          reg.line,
+          reg.col,
+          `register '${dev.name}.${reg.name}' offset ${reg.offset} is not aligned to its width ${reg.width} (offset must be a multiple of ${bytes})`,
+        );
+      }
+      if (reg.offset + bytes > dev.span) {
+        err(
+          reg.line,
+          reg.col,
+          `register '${dev.name}.${reg.name}' (offset ${reg.offset}, ${reg.width}) ends at ${reg.offset + bytes}, beyond device '${dev.name}' span ${dev.span}`,
+        );
+      }
+    }
+
+    // Registers may not overlap: each byte of the span belongs to at most one.
+    for (let i = 0; i < dev.registers.length; i += 1) {
+      const a = dev.registers[i]!;
+      const aEnd = a.offset + widthBytes(a.width);
+      for (let j = i + 1; j < dev.registers.length; j += 1) {
+        const b = dev.registers[j]!;
+        if (a.name === b.name) continue;
+        const bEnd = b.offset + widthBytes(b.width);
+        if (a.offset < bEnd && b.offset < aEnd) {
+          err(
+            b.line,
+            b.col,
+            `register '${dev.name}.${b.name}' (offset ${b.offset}, ${b.width}) overlaps register '${dev.name}.${a.name}' (offset ${a.offset}, ${a.width})`,
+          );
+        }
+      }
+    }
+  }
 
   // --- region table --------------------------------------------------------
   const regions = new Map<string, RegionCheck>();
@@ -142,10 +212,61 @@ export function check(prog: Program, file: string): CheckResult {
 
   // --- bodies --------------------------------------------------------------
   const operandTypes = new Map<Operand, Type>();
-  const resolve = (o: Operand, env: Map<string, Type>): Type => {
+  const regLookups = new Map<RegOperand, RegisterDef | null>();
+
+  /** Resolve `device.register`, reporting unknown device/register at its location. */
+  const regOf = (o: RegOperand): RegisterDef | null => {
+    if (regLookups.has(o)) return regLookups.get(o)!;
+    let found: RegisterDef | null = null;
+    const dev = devices.get(o.device);
+    if (!dev) {
+      const names = [...devices.keys()];
+      err(
+        o.line,
+        o.col,
+        names.length > 0
+          ? `unknown device '${o.device}' — declared devices: ${names.join(", ")}`
+          : `unknown device '${o.device}' — no device is declared`,
+      );
+    } else {
+      const reg = registerMaps.get(o.device)!.get(o.register);
+      if (!reg) {
+        const names = dev.registers.map((r) => r.name);
+        err(
+          o.regLine,
+          o.regCol,
+          names.length > 0
+            ? `unknown register '${o.device}.${o.register}' — device '${o.device}' declares: ${names.join(", ")}`
+            : `unknown register '${o.device}.${o.register}' — device '${o.device}' declares no registers`,
+        );
+      } else {
+        found = reg;
+      }
+    }
+    regLookups.set(o, found);
+    return found;
+  };
+
+  const resolveReg = (o: RegOperand, allowReg: boolean): RegisterDef | null => {
+    const reg = regOf(o);
+    if (!allowReg && reg) {
+      err(
+        o.line,
+        o.col,
+        `register '${o.device}.${o.register}' is a device register — access it with 'read' or 'write', not as a value`,
+      );
+    }
+    operandTypes.set(o, reg ? reg.width : "unknown");
+    return reg;
+  };
+
+  const resolve = (o: Operand, env: Map<string, Type>, allowReg = false): Type => {
     let t: Type;
     if (o.kind === "literal") {
       t = o.type;
+    } else if (o.kind === "reg") {
+      const reg = resolveReg(o, allowReg);
+      t = reg ? reg.width : "unknown";
     } else {
       const bound = env.get(o.name);
       if (bound === undefined) {
@@ -321,6 +442,16 @@ export function check(prog: Program, file: string): CheckResult {
         return "status";
       }
 
+      case "read": {
+        if (!arity(1)) return "unknown";
+        const o = operands[0]!;
+        if (o.kind !== "reg") {
+          fail("read takes a device register, e.g. 'uart.status >> read >> seen'");
+          return "unknown";
+        }
+        return ts[0]!;
+      }
+
       default:
         fail(`unknown operation '${op}'`);
         return "unknown";
@@ -333,9 +464,71 @@ export function check(prog: Program, file: string): CheckResult {
 
       switch (s.kind) {
         case "node": {
-          const ts = s.operands.map((o) => resolve(o, env));
+          const isRead = s.op === "read";
+          const ts = s.operands.map((o) => resolve(o, env, isRead));
+          const first = s.operands.length === 1 ? s.operands[0] : undefined;
+          if (isRead && first && first.kind === "reg") {
+            const o = first;
+            const reg = regOf(o);
+            if (reg) {
+              if (reg.mode !== "read") {
+                err(o.regLine, o.regCol, `register '${o.device}.${o.register}' is write-only; it cannot be read`);
+              }
+              if (!ctx.effects.has("device")) {
+                const caller = ctx.regionName === null ? "the graph" : `region '${ctx.regionName}'`;
+                err(
+                  s.line,
+                  s.col,
+                  `reading register '${o.device}.${o.register}' requires the 'device' effect, which ${caller} does not declare`,
+                );
+              }
+            }
+          }
           const rt = checkOperation(s, ts);
           bind(s.target, rt, s, env);
+          break;
+        }
+
+        case "write": {
+          if (s.operands.length !== 2) {
+            err(
+              s.line,
+              s.col,
+              `write takes a device register and a value, got ${s.operands.length} operand${s.operands.length === 1 ? "" : "s"}`,
+            );
+            for (const o of s.operands) resolve(o, env, false);
+            break;
+          }
+          const target = s.operands[0]!;
+          const value = s.operands[1]!;
+          let reg: RegisterDef | null = null;
+          if (target.kind !== "reg") {
+            err(target.line, target.col, "write targets a device register, e.g. 'uart.data, value >> write'");
+            resolve(target, env, false);
+          } else {
+            reg = resolveReg(target, true);
+            if (reg) {
+              if (reg.mode !== "write") {
+                err(target.regLine, target.regCol, `register '${target.device}.${target.register}' is read-only; it cannot be written`);
+              }
+              if (!ctx.effects.has("device")) {
+                const caller = ctx.regionName === null ? "the graph" : `region '${ctx.regionName}'`;
+                err(
+                  s.line,
+                  s.col,
+                  `writing register '${target.device}.${target.register}' requires the 'device' effect, which ${caller} does not declare`,
+                );
+              }
+            }
+          }
+          const vt = resolve(value, env, false);
+          if (reg && target.kind === "reg" && vt !== "unknown" && vt !== reg.width) {
+            err(
+              value.line,
+              value.col,
+              `write to '${target.device}.${target.register}' expects ${reg.width}, got ${vt}`,
+            );
+          }
           break;
         }
 

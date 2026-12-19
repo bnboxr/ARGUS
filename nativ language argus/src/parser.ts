@@ -57,6 +57,7 @@ export const OPERATIONS = [
   "sext",
   "trunc!",
   "status",
+  "read",
 ] as const;
 
 /** Operations that name their target type in the source: `x >> zext u16 >> y`. */
@@ -65,6 +66,8 @@ export const CONVERSIONS = new Set(["zext", "sext", "trunc!"]);
 /** Compiler limits, so hostile input cannot exhaust the host stack or memory. */
 const MAX_DEPTH = 256;
 const MAX_REGIONS = 1024;
+const MAX_DEVICES = 256;
+const MAX_REGISTERS = 256;
 
 /** Words that can never name a region, an arm or a value. */
 const RESERVED = new Set<string>([
@@ -74,6 +77,9 @@ const RESERVED = new Set<string>([
   "effects",
   "start",
   "end",
+  "device",
+  "register",
+  "write",
   ...OPERATIONS,
   ...INT_TYPES,
   "bool",
@@ -95,7 +101,22 @@ export interface RefOperand {
   col: number;
 }
 
-export type Operand = LiteralOperand | RefOperand;
+/**
+ * `uart.status`: a device register, not a value. It is only legal as the
+ * operand of `read` or the target of `write`, and it is the only way to reach
+ * a device — no integer converts to an address.
+ */
+export interface RegOperand {
+  kind: "reg";
+  device: string;
+  register: string;
+  line: number;
+  col: number;
+  regLine: number;
+  regCol: number;
+}
+
+export type Operand = LiteralOperand | RefOperand | RegOperand;
 
 export interface NodeStmt {
   kind: "node";
@@ -134,6 +155,14 @@ export interface ReenterStmt {
   col: number;
 }
 
+/** `uart.data, byte >> write`: one device access, no result. */
+export interface WriteStmt {
+  kind: "write";
+  operands: Operand[];
+  line: number;
+  col: number;
+}
+
 export interface ForkStmt {
   kind: "fork";
   operand: Operand;
@@ -150,7 +179,34 @@ export interface Arm {
   col: number;
 }
 
-export type Stmt = NodeStmt | BindStmt | CallStmt | ReenterStmt | ForkStmt;
+export type Stmt = NodeStmt | BindStmt | CallStmt | ReenterStmt | ForkStmt | WriteStmt;
+
+/** The register map is frozen: its meaning never depends on the device address. */
+export type RegWidth = "u8" | "u16" | "u32" | "u64";
+export type RegMode = "read" | "write";
+
+export interface RegisterDef {
+  name: string;
+  offset: bigint;
+  width: RegWidth;
+  mode: RegMode;
+  line: number;
+  col: number;
+}
+
+/**
+ * A device block: the binding clause (`at ADDR:u64, span N:u64`) is kept apart
+ * from the register map. Stage B drops only the `at` clause; the `[[register]]`
+ * lines stay byte-for-byte the same in A, B and C.
+ */
+export interface DeviceDef {
+  name: string;
+  address: bigint;
+  span: bigint;
+  registers: RegisterDef[];
+  line: number;
+  col: number;
+}
 
 export interface Port {
   name: string;
@@ -179,6 +235,7 @@ export interface Program {
   /** Effect row of the graph. Absent row defaults to {io} (harness profile). */
   effects: Set<string>;
   hasEffectsDecl: boolean;
+  devices: DeviceDef[];
   regions: RegionDef[];
   body: Stmt[];
   exit: ExitStmt;
@@ -284,6 +341,19 @@ function parseOperand(r: LineReader): Operand {
 
   if (t.kind === "ident") {
     const after = r.peek();
+    if (after && after.kind === "dot") {
+      r.next();
+      const regTok = r.expect("ident", `expected a register name after '${t.text}.'`);
+      return {
+        kind: "reg",
+        device: t.text,
+        register: regTok.text,
+        line: t.line,
+        col: t.col,
+        regLine: regTok.line,
+        regCol: regTok.col,
+      };
+    }
     if (after && after.kind === "colon") {
       r.fail("a reference takes no type annotation — write the name alone", after);
     }
@@ -338,6 +408,18 @@ class Parser {
       this.i += 1;
     }
 
+    // Device blocks are declared before the regions: the binding clause and
+    // the frozen register map.
+    const devices: DeviceDef[] = [];
+    for (;;) {
+      const line = this.lines[this.i];
+      if (!line || line[0]!.kind !== "tagopen" || line[0]!.text !== "device") break;
+      if (devices.length >= MAX_DEVICES) {
+        this.fail(line[0], `more than ${MAX_DEVICES} devices — this is a compiler limit`);
+      }
+      devices.push(this.parseDevice());
+    }
+
     const regions: RegionDef[] = [];
     for (;;) {
       const line = this.lines[this.i];
@@ -359,7 +441,120 @@ class Parser {
       );
     }
 
-    return { effects, hasEffectsDecl, regions, body: stmts, exit };
+    return { effects, hasEffectsDecl, devices, regions, body: stmts, exit };
+  }
+
+  /** `[[device NAME : at ADDR:u64, span N:u64]]` … `[[end]]` with its registers. */
+  parseDevice(): DeviceDef {
+    const line = this.lines[this.i]!;
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[device");
+    if (tag.text !== "device") this.fail(tag, "expected [[device");
+    const nameTok = r.expect("ident", "expected the device name after [[device");
+    this.checkName(nameTok, "a device");
+    if (RESERVED.has(nameTok.text)) {
+      this.fail(nameTok, `'${nameTok.text}' is reserved and cannot name a device`);
+    }
+    r.expect("colon", "expected ':' after the device name");
+
+    // Binding clause, kept apart from the register map: at ADDR:u64, span N:u64.
+    const atTok = r.expect("ident", "expected 'at' and the device address: [[device name : at ADDR:u64, span N:u64]]");
+    if (atTok.text !== "at") {
+      this.fail(atTok, `expected the address clause 'at ADDR:u64', found '${atTok.text}'`);
+    }
+    const addrTok = r.expect("number", "expected the device address after 'at'");
+    r.expect("colon", "a device address needs a type annotation, e.g. 268435456:u64");
+    const addrTy = r.expect("ident", "expected u64 after the address ':'");
+    if (addrTy.text !== "u64") this.fail(addrTy, `a device address is u64, got '${addrTy.text}'`);
+    r.expect("comma", "expected ',' after the device address");
+    const spanTok = r.expect("ident", "expected 'span' and the device span: at ADDR:u64, span N:u64");
+    if (spanTok.text !== "span") {
+      this.fail(spanTok, `expected the span clause 'span N:u64' after the address, found '${spanTok.text}'`);
+    }
+    const spanTokNum = r.expect("number", "expected the device span in bytes after 'span'");
+    r.expect("colon", "a device span needs a type annotation, e.g. span 8:u64");
+    const spanTy = r.expect("ident", "expected u64 after the span ':'");
+    if (spanTy.text !== "u64") this.fail(spanTy, `a device span is u64, got '${spanTy.text}'`);
+    r.expect("tagclose", "expected ']]' to close the device header");
+    r.endOfLine();
+    this.i += 1;
+
+    const registers: RegisterDef[] = [];
+    for (;;) {
+      const l = this.lines[this.i];
+      if (!l) this.fail(tag, `missing [[end]] for device '${nameTok.text}'`);
+      if (l[0]!.kind === "end") {
+        if (l.length !== 1) this.fail(l[1], "unexpected tokens after [[end]]");
+        this.i += 1;
+        break;
+      }
+      if (l[0]!.kind === "tagopen" && l[0]!.text === "register") {
+        if (registers.length >= MAX_REGISTERS) {
+          this.fail(l[0], `more than ${MAX_REGISTERS} registers in device '${nameTok.text}' — this is a compiler limit`);
+        }
+        registers.push(this.parseRegister(l));
+        this.i += 1;
+        continue;
+      }
+      this.fail(
+        l[0],
+        `only [[register ...]] lines may appear inside device '${nameTok.text}' before [[end]]`,
+      );
+    }
+
+    return {
+      name: nameTok.text,
+      address: BigInt(addrTok.text),
+      span: BigInt(spanTokNum.text),
+      registers,
+      line: nameTok.line,
+      col: nameTok.col,
+    };
+  }
+
+  /**
+   * `[[register NAME : OFFSET:u64, WIDTH, MODE, volatile]]` — the line is
+   * identical in A, B and C: it names an offset, a width, a mode and volatile,
+   * never an address.
+   */
+  parseRegister(line: Token[]): RegisterDef {
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[register");
+    if (tag.text !== "register") this.fail(tag, "expected [[register");
+    const nameTok = r.expect("ident", "expected the register name after [[register");
+    r.expect("colon", `expected ':' after register name '${nameTok.text}'`);
+    const offTok = r.expect("number", `expected the register offset after '${nameTok.text}:'`);
+    r.expect("colon", "a register offset needs a type annotation, e.g. 0:u64");
+    const offTy = r.expect("ident", "expected u64 after the register offset ':'");
+    if (offTy.text !== "u64") this.fail(offTy, `a register offset is u64, got '${offTy.text}'`);
+    r.expect("comma", "expected ',' after the register offset");
+    const widthTok = r.expect("ident", "expected the register width (u8, u16, u32 or u64)");
+    if (widthTok.text !== "u8" && widthTok.text !== "u16" && widthTok.text !== "u32" && widthTok.text !== "u64") {
+      this.fail(widthTok, `register width must be one of u8, u16, u32, u64, got '${widthTok.text}'`);
+    }
+    r.expect("comma", "expected ',' after the register width");
+    const modeTok = r.expect("ident", "expected the register mode (read or write)");
+    if (modeTok.text !== "read" && modeTok.text !== "write") {
+      this.fail(modeTok, `register mode must be 'read' or 'write', got '${modeTok.text}'`);
+    }
+    r.expect("comma", "expected ',' after the register mode");
+    const volTok = r.expect(
+      "ident",
+      "a device register must be declared volatile: [[register name : OFFSET:u64, WIDTH, MODE, volatile]]",
+    );
+    if (volTok.text !== "volatile") {
+      this.fail(volTok, `a device register must be declared volatile, found '${volTok.text}'`);
+    }
+    r.expect("tagclose", "expected ']]' to close the register declaration");
+    r.endOfLine();
+    return {
+      name: nameTok.text,
+      offset: BigInt(offTok.text),
+      width: widthTok.text,
+      mode: modeTok.text,
+      line: nameTok.line,
+      col: nameTok.col,
+    };
   }
 
   parseEffectsRow(line: Token[]): Set<string> {
@@ -374,8 +569,9 @@ class Parser {
       const nameTok = r.expect("ident", "expected an effect name in [[effects ...]]");
       names.push(nameTok);
       if (nameTok.text === "io") effects.add("io");
+      else if (nameTok.text === "device") effects.add("device");
       else if (nameTok.text !== "none") {
-        this.fail(nameTok, `unknown effect '${nameTok.text}' — the seed knows 'io' and 'none'`);
+        this.fail(nameTok, `unknown effect '${nameTok.text}' — the seed knows 'io', 'device' and 'none'`);
       }
       if (r.peek()?.kind === "comma") {
         r.next();
@@ -468,18 +664,20 @@ class Parser {
     const effects = new Set<string>();
     const first = r.expect("sigil", "expected an effect annotation like '!none' after the result ports");
     if (first.text === "!io") effects.add("io");
+    else if (first.text === "!device") effects.add("device");
     else if (first.text !== "!none") {
-      this.fail(first, `unknown effect '${first.text}' — a region declares '!none' or '!io'`);
+      this.fail(first, `unknown effect '${first.text}' — a region declares '!none', '!io' or '!device'`);
     }
     let count = 1;
     while (r.peek()?.kind === "comma") {
       r.next();
       const s = r.expect("sigil", "expected an effect after ','");
       if (s.text === "!io") effects.add("io");
+      else if (s.text === "!device") effects.add("device");
       else if (s.text === "!none") {
         this.fail(s, "'!none' cannot be combined with other effects");
       } else {
-        this.fail(s, `unknown effect '${s.text}' — a region declares '!none' or '!io'`);
+        this.fail(s, `unknown effect '${s.text}' — a region declares '!none', '!io' or '!device'`);
       }
       count += 1;
     }
@@ -533,7 +731,11 @@ class Parser {
           line[0],
           word === "region" || word === "effects"
             ? `[[${word}]] must be declared before the graph body`
-            : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
+            : word === "device"
+              ? "[[device]] must be declared before the regions"
+              : word === "register"
+                ? "[[register]] must appear inside a [[device ...]] block"
+                : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
         );
       }
 
@@ -588,6 +790,12 @@ class Parser {
       const nameTok = r.expect("ident", "expected the region name after 'reenter'");
       r.endOfLine();
       return { kind: "reenter", operands, region: nameTok.text, line: opTok.line, col: opTok.col };
+    }
+
+    // `uart.data, value >> write`: an effect statement, no result.
+    if (opTok.text === "write") {
+      r.endOfLine();
+      return { kind: "write", operands, line: opTok.line, col: opTok.col };
     }
 
     if (opTok.text === "fork") {
