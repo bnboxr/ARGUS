@@ -2918,11 +2918,39 @@ fn floor_pending_step(
             }
         }
     } else {
-        let _ = writeln!(
-            ser,
-            "[ARGUS-AB] stage=floor event=already_raised floor={} pending={} detail=\"clearing pending\"",
-            floor_now, pending
-        );
+        // The journal says the floor was already raised, but the file may hold
+        // one copy raised and one stale (a cut between the two copies at W7a).
+        // Clearing pending now would drop the redundancy: if the raised copy
+        // later tears, `select` falls back to the stale floor and a downgrade
+        // is allowed with nothing in the journal. Rewrite both copies with the
+        // floor the journal already enforces before the journal entry goes.
+        let settled = floor::FloorRecord {
+            seq: r.meta.seq as u32,
+            floor: floor_now,
+        };
+        let bytes = floor::encode_floor_file(&settled);
+        match security::write_two_copy_file(bs, volume, security::FLOOR_PATH, &bytes) {
+            Ok(()) => {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=floor event=already_raised floor={} pending={} detail=\"clearing pending\"",
+                    floor_now, pending
+                );
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=floor event=settled floor={} copies=2 seq={}",
+                    floor_now, settled.seq
+                );
+            }
+            Err(reason) => {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-AB] stage=floor event=write_failed from={} to={} reason={} detail=\"pending_floor stays set, the next boot retries\"",
+                    floor_now, floor_now, reason
+                );
+                return floor_now;
+            }
+        }
     }
 
     // W8: the journal entry can go only now that the floor is durable.

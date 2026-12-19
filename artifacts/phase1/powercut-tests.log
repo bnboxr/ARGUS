@@ -49,10 +49,12 @@
 [1;32mPASS[0m W7a VM cut between the floor copies: exit status 0
 [1;32mPASS[0m W7a copy 2 written, copy 1 old
 [1;32mPASS[0m W7a the flushed copy already carries the raise
+[1;32mPASS[0m W7a: both floor copies carry floor=2 (copy 1: seq=44 floor=2; copy 2: seq=44 floor=2)
 [1;32mPASS[0m W7b: copy 2 is CRC-invalid before the boot
 [1;32mPASS[0m W7b floor raised from copy 1
 [1;32mPASS[0m W8a: copy B is CRC-invalid before the boot
 [1;32mPASS[0m W8a journal still set, floor already there
+[1;32mPASS[0m W8a: both floor copies carry floor=2 (copy 1: seq=43 floor=2; copy 2: seq=43 floor=2)
 [1;32mPASS[0m W8b VM cut after the clear: exit status 0
 [1;32mPASS[0m W8b the clear was on the wire: found "stage=floor event=pending_cleared"
 [1;32mPASS[0m W8b nothing left pending

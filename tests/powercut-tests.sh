@@ -120,6 +120,19 @@ assert_torn() {
     fi
 }
 
+# expect_floor_both <label> <file> <floor> — both copies of \ARGUS\FLOOR on
+# the medium are CRC-valid and carry the expected floor. Once the journal entry
+# is cleared this file is the only record of the raise, so a stale copy here is
+# a downgrade waiting for a tear.
+expect_floor_both() {
+    local label="$1" file="$2" want="$3" out
+    if out="$(python3 "$META" floorcheck "$file" --floor "$want" 2>&1)"; then
+        pass "$label: both floor copies carry floor=$want ($out)"
+    else
+        fail "$label: floor copies not both floor=$want: $out"
+    fi
+}
+
 # --- matrix output ----------------------------------------------------------
 ROW_STEP=""; ROW_FAULT=""; ROW_BOOT=""; ROW_LINE=""
 row_open() { ROW_STEP="$1"; ROW_FAULT="$2"; ROW_BOOT=""; ROW_LINE=""; }
@@ -131,7 +144,7 @@ row_close() { # <verdict>
 expect_line() {
     local label="$1" literal="$2"
     if grep -qF "$literal" "$LOG"; then
-        ROW_LINE="$(grep -F "$literal" "$LOG" | head -1)"
+        ROW_LINE="$(grep -F "$literal" "$LOG" | head -1 | tr -d '\r')"
         ROW_BOOT="$(grep -oE 'state=[A-Z_]+|attempts_used=[0-9]+|pending_floor=[0-9]+' "$LOG" | head -4 | tr '\n' ' ')"
         pass "$label"
     else
@@ -175,7 +188,7 @@ next_boot "$dir" w0a
 expect_line "W0a recovery, no guessed boot" 'code=E_AB_CORRUPT'
 expect_line "W0a names both copies" 'copy A crc fail, copy B absent'
 expect_absent "$LOG" "[ARGUS-KERNEL] stage=entry event=banner" "W0a loaded no kernel"
-row_close
+row_close; drop_image "$dir"
 
 # --- W0: bootstrap, between the two copies (real cut) ---------------------
 row_open "W0 (b)" "real power cut between copy A and copy B of the bootstrap (port 0xF4 = 0x02)"
@@ -187,7 +200,7 @@ next_boot "$dir" w0b
 expect_line "W0b boot continues from copy A" 'stage=meta event=loaded seq=1 copy=A'
 expect_line "W0b copy B absent" 'detail="copy B absent"'
 expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W0b booted normally"
-row_close
+row_close; drop_image "$dir"
 
 # --- W1: candidate install -------------------------------------------------
 row_open "W1 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the candidate commit"
@@ -207,7 +220,7 @@ expect_line "W1a torn copy B reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W1a previous record used" 'using copy A seq=40'
 expect_line "W1a no candidate" 'state=STABLE'
 expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W1a stable slot booted"
-row_close
+row_close; drop_image "$dir"
 
 row_open "W1 (b)" "real power cut after Flush, before the read-back (port 0xF4 = 0x91)"
 dir="$WORK/w1b"; img="$(fresh "$dir" --hook)"
@@ -225,7 +238,7 @@ if grep -qF "[ARGUS-KERNEL] stage=entry event=banner" "$LOG"; then
 else
     fail "W1b did not reach a kernel or a recovery screen"
 fi
-row_close
+row_close; drop_image "$dir"
 
 # --- W2: the first attempt -------------------------------------------------
 row_open "W2 (a)" "[SIMULAT] sector tear at 128 B in the target copy of attempt 1"
@@ -242,7 +255,7 @@ next_boot "$dir" w2a
 expect_line "W2a torn copy reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W2a attempt not durable" 'stage=attempt event=not_consumed'
 expect_line "W2a candidate still READY" 'attempts_used=0 of=3'
-row_close
+row_close; drop_image "$dir"
 
 row_open "W2 (b)" "real power cut after the attempt commit, before the handoff (port 0xF4 = 0x92)"
 dir="$WORK/w2b"; img="$(fresh "$dir" --hook)"
@@ -254,7 +267,7 @@ expect_status "$CUT_RC" 0 "W2b VM cut at the write boundary"
 expect_contains "$dir/w2b.cut.log" "stage=commit event=begin step=W2" "W2b reached W2"
 next_boot "$dir" w2b
 expect_line "W2b attempt 1 was durable" 'stage=attempt event=consumed slot=B attempts_used=2 of=3'
-row_close
+row_close; drop_image "$dir"
 
 # --- W3: the second attempt ------------------------------------------------
 row_open "W3 (a)" "[SIMULAT] sector tear at 128 B in the target copy of attempt 2"
@@ -270,7 +283,7 @@ assert_torn "W3a" "$dir/torn.meta" B
 next_boot "$dir" w3a
 expect_line "W3a torn copy A reported" 'stage=meta event=copy_torn copy=B'
 expect_line "W3a only the last commit lost" 'using copy A seq=42 attempts_used=1'
-row_close
+row_close; drop_image "$dir"
 
 row_open "W3 (b)" "real power cut after the attempt commit, before the handoff (port 0xF4 = 0x93)"
 dir="$WORK/w3b"; img="$(fresh "$dir" --hook)"
@@ -281,7 +294,7 @@ cut "$dir" 0x93 w3b
 expect_status "$CUT_RC" 0 "W3b VM cut at the write boundary"
 next_boot "$dir" w3b
 expect_line "W3b attempt 2 was durable" 'stage=attempt event=consumed slot=B attempts_used=3 of=3'
-row_close
+row_close; drop_image "$dir"
 
 # --- W4: the third attempt, then exhaustion --------------------------------
 row_open "W4" "real power cut after the third attempt commit, before the handoff (port 0xF4 = 0x94)"
@@ -293,7 +306,7 @@ cut "$dir" 0x94 w4
 expect_status "$CUT_RC" 0 "W4 VM cut at the write boundary"
 next_boot "$dir" w4
 expect_line "W4 rollback, not a fourth attempt" 'stage=rollback event=exhausted slot=B attempts_used=3 target=A'
-row_close
+row_close; drop_image "$dir"
 
 # --- W5: rollback ----------------------------------------------------------
 row_open "W5 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the rollback commit"
@@ -309,7 +322,7 @@ assert_torn "W5a" "$dir/torn.meta" B
 next_boot "$dir" w5a
 expect_line "W5a rollback repeated identically" 'stage=rollback event=retry'
 expect_line "W5a exhaustion decided again" 'stage=rollback event=exhausted slot=B attempts_used=3 target=A'
-row_close
+row_close; drop_image "$dir"
 
 row_open "W5 (b)" "real power cut after the rollback commit and its log line (port 0xF4 = 0x75)"
 dir="$WORK/w5b"; img="$(fresh "$dir" --hook)"
@@ -322,7 +335,7 @@ expect_contains "$dir/w5b.cut.log" "to=ROLLBACK trigger=exhausted" "W5b the tran
 next_boot "$dir" w5b
 expect_line "W5b rollback durable, stable slot boots" 'stage=rollback event=confirmed'
 expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W5b booted the stable slot"
-row_close
+row_close; drop_image "$dir"
 
 # --- W6: promotion ---------------------------------------------------------
 row_open "W6 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the promotion commit"
@@ -339,7 +352,7 @@ abtest "$img" "step=W6 retry"
 KEEP_ABTEST=1 next_boot "$dir" w6a
 expect_line "W6a promotion re-derived and re-committed" 'stage=promote event=retry'
 expect_line "W6a promotion succeeded" 'stage=promote event=ok'
-row_close
+row_close; drop_image "$dir"
 
 row_open "W6 (b)" "real power cut after the promotion commit and its log line (port 0xF4 = 0x76)"
 dir="$WORK/w6b"; img="$(fresh "$dir" --hook)"
@@ -353,7 +366,7 @@ expect_contains "$dir/w6b.cut.log" "stage=promote event=ok" "W6b the promotion w
 next_boot "$dir" w6b
 expect_line "W6b new default slot, journal set" 'state=STABLE default=B'
 expect_line "W6b floor raised from the journal" 'stage=floor event=raised'
-row_close
+row_close; drop_image "$dir"
 
 # --- W7: the floor, copy 2 then copy 1 -------------------------------------
 # Copy numbering: copy 1 is offset 0, copy 2 is offset 0x800. The writer writes
@@ -371,7 +384,12 @@ expect_status "$CUT_RC" 0 "W7a VM cut between the floor copies"
 next_boot "$dir" w7a
 expect_line "W7a copy 2 written, copy 1 old" 'stage=floor event=pending retry=1 detail="floor copy 2 written, copy 1 not" copy1=1 copy2=2'
 expect_line "W7a the flushed copy already carries the raise" 'stage=floor event=already_raised floor=2 pending=2'
-row_close
+# The stale copy 1 must have been rewritten before the journal went: both
+# copies on the medium now carry floor 2, so a later tear of copy 2 cannot
+# drop the floor back to 1.
+get_file "$img" ::/ARGUS/FLOOR "$dir/floor.after"
+expect_floor_both "W7a" "$dir/floor.after" 2
+row_close; drop_image "$dir"
 
 row_open "W7 (b)" "[SIMULAT] sector tear at 16 B in floor copy 2"
 dir="$WORK/w7b"; img="$(fresh "$dir" --hook)"
@@ -385,7 +403,7 @@ put_floor "$img" "$dir/floor-torn.bin"
 assert_torn "W7b" "$dir/floor-torn.bin" 2 --floor
 next_boot "$dir" w7b
 expect_line "W7b floor raised from copy 1" 'stage=floor event=raised from=1 to=2 trigger=pending_floor copy=1'
-row_close
+row_close; drop_image "$dir"
 
 # --- W8: clearing the journal ----------------------------------------------
 row_open "W8 (a)" "[SIMULAT] sector tear at 128 B in the target copy of the pending_floor clear"
@@ -402,7 +420,9 @@ python3 "$META" floor --out "$dir/floor.bin" --floor 2 --seq 2
 put_floor "$img" "$dir/floor.bin"
 next_boot "$dir" w8a
 expect_line "W8a journal still set, floor already there" 'stage=floor event=already_raised floor=2 pending=2'
-row_close
+get_file "$img" ::/ARGUS/FLOOR "$dir/floor.after"
+expect_floor_both "W8a" "$dir/floor.after" 2
+row_close; drop_image "$dir"
 
 row_open "W8 (b)" "real power cut after the journal clear and its log line (port 0xF4 = 0x79)"
 dir="$WORK/w8b"; img="$(fresh "$dir" --hook)"
@@ -417,7 +437,7 @@ expect_contains "$dir/w8b.cut.log" "stage=floor event=pending_cleared" "W8b the 
 next_boot "$dir" w8b
 expect_line "W8b nothing left pending" 'pending_floor=0'
 expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W8b normal boot"
-row_close
+row_close; drop_image "$dir"
 
 printf '\n'
 printf '\033[1m[powercut]\033[0m matrix written to %s\n' "$MATRIX"

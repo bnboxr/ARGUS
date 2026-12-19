@@ -254,6 +254,35 @@ def cmd_floor(args):
     return 0
 
 
+def cmd_floorcheck(args):
+    """Exit 0 only if both copies of `\\ARGUS\\FLOOR` are CRC-valid and carry
+    the expected floor. A stale copy after the journal is cleared is a downgrade
+    waiting for a tear, so both copies must agree."""
+    with open(args.file, "rb") as f:
+        data = f.read()
+    ok = True
+    parts = []
+    for name, base in (("1", 0), ("2", FLOOR_COPY)):
+        chunk = data[base:base + FLOOR_COPY]
+        good = len(chunk) == FLOOR_COPY and chunk[:8] == FLOOR_MAGIC
+        seq = floor = None
+        if good:
+            seq = struct.unpack_from("<I", chunk, 8)[0]
+            floor = struct.unpack_from("<Q", chunk, 12)[0]
+            crc_stored = struct.unpack_from("<I", chunk, 20)[0]
+            good = (zlib.crc32(chunk[:20]) & 0xFFFFFFFF) == crc_stored
+        if not good:
+            ok = False
+            parts.append(f"copy {name}: invalid")
+        else:
+            parts.append(f"copy {name}: seq={seq} floor={floor}")
+            if args.floor is not None and floor != args.floor:
+                ok = False
+                parts.append(f"(expected floor={args.floor})")
+    print("; ".join(parts))
+    return 0 if ok else 1
+
+
 def cmd_show(args):
     with open(args.file, "rb") as f:
         data = f.read()
@@ -336,6 +365,11 @@ def main():
     f.add_argument("--base")
     f.add_argument("--tear")
     f.set_defaults(func=cmd_floor)
+
+    fc = sub.add_parser("floorcheck")
+    fc.add_argument("file")
+    fc.add_argument("--floor", type=lambda v: int(v, 0))
+    fc.set_defaults(func=cmd_floorcheck)
 
     s = sub.add_parser("show")
     s.add_argument("file")
