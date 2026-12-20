@@ -281,6 +281,41 @@ impl Surface {
         }
     }
 
+    /// Write one rectangle of the composed canvas to the framebuffer: rows
+    /// `y0..y1`, columns `x0..x1`. The boot menu's countdown ticks and its
+    /// selection moves redraw a small box, and sending the whole 2 M pixel
+    /// frame for that would be an access it does not need.
+    ///
+    /// Does nothing on a surface that was not built with [`Surface::buffered`]:
+    /// an unbuffered surface writes every pixel straight to the framebuffer, so
+    /// there is nothing left to flush.
+    pub fn flush_rect(&self, x0: u32, y0: u32, x1: u32, y1: u32) {
+        if self.back.is_null() {
+            return;
+        }
+        let x0 = x0.min(self.width);
+        let x1 = x1.min(self.width);
+        let y1 = y1.min(self.height);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let bytes = (x1 - x0) as usize * 4;
+        for y in y0..y1 {
+            // SAFETY: `x0..x1` and `y0..y1` are inside the canvas and the
+            // surface (`width`, `height`, `stride >= width`), and the source
+            // canvas is a different allocation from the framebuffer.
+            unsafe {
+                let src = self
+                    .back
+                    .add(y as usize * self.width as usize + x0 as usize) as *const u8;
+                let dst = self
+                    .base
+                    .add((y as usize * self.stride as usize + x0 as usize) * 4);
+                core::ptr::copy_nonoverlapping(src, dst, bytes);
+            }
+        }
+    }
+
     /// Fill `x0..x1` of row `y` with `rgb`, as one run.
     pub fn row_fill(&self, y: u32, x0: u32, x1: u32, rgb: u32) {
         let x0 = x0.min(self.width);

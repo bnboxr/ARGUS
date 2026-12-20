@@ -46,6 +46,28 @@ use crate::paint::{approx_sqrt, ceil_i, floor_i, lerp, Atlas, Skip, Surface};
 /// The file on the ESP whose *contents* select this screen: `ember`.
 pub const THEME_WORD: &str = "ember";
 
+/// Where the real countdown stands, as the screen shows it.
+///
+/// It is always the state of the UEFI timer that will launch the default entry:
+/// `Running(secs)` while it is armed for that many more whole seconds, and
+/// `Stopped` once a key has stopped it. Nothing displays a number that is not
+/// this value.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Countdown {
+    Running(u32),
+    Stopped,
+}
+
+/// The live parts of the boot menu: the entries the loader really offers,
+/// which one is selected, and the countdown. Everything else on the screen is
+/// the theme, fixed by geometry.
+#[derive(Clone, Copy)]
+pub struct MenuState<'a> {
+    pub labels: &'a [&'a str],
+    pub selected: usize,
+    pub countdown: Countdown,
+}
+
 /// The canvas the theme was measured on: `GRUB-PREVIEW.png`, 1920x1080.
 const REF_W: u32 = 1920;
 const REF_H: u32 = 1080;
@@ -885,27 +907,27 @@ fn row_baseline(g: &Geo, top: i32) -> i32 {
     top + (g.item_h - FONT_H) / 2 + (FONT_H - FONT_DESCENT)
 }
 
-/// The three menu rows: outline, fill when selected, icon and label.
-fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
-    const LABELS: [&str; 3] = [
-        "ARGUS OS (default)",
-        "Advanced options for ARGUS OS",
-        "System setup (UEFI)",
-    ];
+/// The menu rows: outline, fill when selected, icon and label — one row per
+/// entry the loader really offers, with the selection at `state.selected`.
+///
+/// The labels are not a literal list: they come from the loader, which builds
+/// them from what it knows at this boot (the slot, the A/B state). A row that
+/// would fall out of the menu box is not drawn: the box is the theme's, and a
+/// row outside it would be a layout defect.
+fn rows(g: &Geo, surface: &Surface, atlas: &Atlas, state: &MenuState) {
     let border = g.px(2.0, MIN_LINE as i32) as f64;
     let hairline = g.len(1.4, MIN_LINE * 0.5);
     let limit = g.menu_y + g.menu_h;
-    for (index, label) in LABELS.iter().enumerate() {
+    for (index, label) in state.labels.iter().enumerate() {
         let top = g.menu_y + g.item_pitch * index as i32;
         let bottom = top + g.item_h - 1;
-        // A row that would fall out of the menu box is not drawn: the box is
-        // the theme's, and a row outside it would be a layout defect.
         if bottom >= limit {
             break;
         }
         let left = g.menu_x;
         let right = g.menu_x + g.menu_w - 1;
-        if index == 0 {
+        let selected = index == state.selected;
+        if selected {
             surface.rounded_rect(left, top, right, bottom, g.row_radius, ROW_FILL_SELECTED);
             surface.rounded_rect_border(
                 left,
@@ -931,7 +953,8 @@ fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
         // Icon box: item_padding in, then icon_width, then item_icon_space.
         let icon_x = (left + g.item_pad) as f64;
         let icon_y = (top + (g.item_h - g.icon_h) / 2) as f64;
-        let ink = if index == 0 { MARK } else { MARK_DIM };
+        let ink = if selected { MARK } else { MARK_DIM };
+        let seam = if selected { ROW_FILL_SELECTED } else { DESKTOP };
         mark(
             surface,
             icon_x,
@@ -939,16 +962,95 @@ fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
             g.icon_w as f64,
             g.icon_h as f64,
             ink,
-            ROW_FILL_SELECTED,
+            seam,
         );
 
         let text_x = left + g.item_pad + g.icon_w + g.icon_space;
-        let colour = if index == 0 {
-            TEXT_ROW_SELECTED
-        } else {
-            TEXT_ROW
-        };
+        let colour = if selected { TEXT_ROW_SELECTED } else { TEXT_ROW };
         surface.text(atlas, MONO_ROW, text_x, row_baseline(g, top), label, colour);
+    }
+}
+
+/// The two lines under the rows: what the keyboard does, and where the real
+/// countdown stands.
+///
+/// Both are live facts, not decoration: the arrows and Enter are read from the
+/// firmware's keyboard, and the number is the remaining time of the UEFI timer
+/// event that launches the default entry when it expires.
+fn status(g: &Geo, surface: &Surface, atlas: &Atlas, state: &MenuState) {
+    let x = g.menu_x + g.item_pad;
+    let bottom = g.menu_y + g.menu_h;
+    let countdown_baseline = bottom - g.px(22.0, 20);
+    let hints_baseline = countdown_baseline - g.px(28.0, 20);
+    surface.text(
+        atlas,
+        MONO_ROW,
+        x,
+        hints_baseline,
+        "[ \u{2191} / \u{2193} ] SELECT   [ ENTER ] LAUNCH",
+        TEXT_ROW,
+    );
+    let mut text = crate::fbcon::Line::new();
+    use core::fmt::Write;
+    match state.countdown {
+        Countdown::Running(secs) => {
+            let _ = write!(text, "AUTO BOOT IN {} S", secs);
+        }
+        Countdown::Stopped => {
+            let _ = write!(text, "AUTO BOOT STOPPED - PRESS ENTER TO LAUNCH");
+        }
+    }
+    surface.text(
+        atlas,
+        MONO_ROW,
+        x,
+        countdown_baseline,
+        text.as_str(),
+        TEXT_ROW_SELECTED,
+    );
+}
+
+/// The rectangle the live part of the menu occupies: the rows and the two
+/// status lines, from the top of the first row to the bottom of the menu box.
+fn live_rect(g: &Geo, surface: &Surface) -> (u32, u32, u32, u32) {
+    let x0 = g.menu_x.max(0) as u32;
+    let x1 = (g.menu_x + g.menu_w).max(0).min(surface.width as i32) as u32;
+    let y0 = g.menu_y.max(0) as u32;
+    let y1 = (g.menu_y + g.menu_h).max(0).min(surface.height as i32) as u32;
+    (x0.min(x1), y0.min(y1), x1, y1)
+}
+
+/// Put the desktop back behind `x0..x1` on rows `y0..y1`, exactly as
+/// [`background`] painted it: the fill, then the frame's halo on the rows where
+/// it reaches. The menu box sits too far from the frame for the glow to pass
+/// the threshold, but this is the same computation, not a guess about it.
+fn restore_background(g: &Geo, surface: &Surface, x0: u32, x1: u32, y0: u32, y1: u32) {
+    for y in y0..y1.min(surface.height) {
+        surface.row_fill(y, x0, x1, DESKTOP);
+        let py = y as f64 + 0.5;
+        let (band_x0, band_x1) = halo_band(g, py, surface.width);
+        let sx0 = band_x0.max(x0);
+        let sx1 = band_x1.min(x1);
+        if sx1 <= sx0 {
+            continue;
+        }
+        for x in sx0..sx1 {
+            let px = x as f64 + 0.5;
+            let w = corner_weight(g, px, py);
+            if w < 0.004 {
+                continue;
+            }
+            let d = g.outer.sdf(px, py).abs();
+            if d > g.at(420.0) {
+                continue;
+            }
+            let glow = halo(d, g.s) * w;
+            if glow <= 1.0 {
+                continue;
+            }
+            let a = glow.min(240.0) as u32;
+            surface.blend(x, y, FRAME_HOT, a);
+        }
     }
 }
 
@@ -1052,12 +1154,13 @@ fn footer(g: &Geo, surface: &Surface, atlas: &Atlas) {
     );
 }
 
-/// Draw the EMBER screen into `fb`, at whatever resolution `fb` is.
+/// Draw the EMBER screen into `fb`, at whatever resolution `fb` is, with the
+/// entries, selection and countdown from `state`.
 ///
 /// Returns [`Skip::CanvasTooSmall`] when the mode cannot carry the layout: the
 /// boot log console has been drawing since the banner and is left on screen, so
 /// the machine still shows a readable boot rather than a shrunken design.
-pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
+pub fn paint(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
     // SAFETY: the loader paints one screen at a time on one thread, and the
     // borrow ends when `paint` returns — nothing else refers to `CANVAS`.
     let canvas = unsafe {
@@ -1076,10 +1179,40 @@ pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
     background(&g, &surface);
     rules(&g, &surface);
     header(&g, &surface, &atlas);
-    rows(&g, &surface, &atlas);
+    rows(&g, &surface, &atlas, state);
+    status(&g, &surface, &atlas, state);
     footer(&g, &surface, &atlas);
     // The screen is composed; this is the only place it reaches the
     // framebuffer, one run of `width` pixels per row.
     surface.flush();
+    Ok(())
+}
+
+/// Redraw only the live part of an already-painted menu — the rows and the two
+/// status lines — from `state`, and flush just that rectangle.
+///
+/// This is what a countdown tick and a selection move call. It leaves the rest
+/// of the composed canvas untouched, so the cost is the menu box (a few tens
+/// of thousands of pixels), not the 2 M pixel frame a full [`paint`] costs.
+pub fn update(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
+    // SAFETY: as in `paint` — one screen at a time on one thread.
+    let canvas = unsafe {
+        core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(CANVAS) as *mut u32,
+            CANVAS_PIXELS,
+        )
+    };
+    let surface = Surface::buffered(fb, canvas)?;
+    let Some(g) = Geo::new(surface.width, surface.height) else {
+        return Err(Skip::CanvasTooSmall);
+    };
+    let Some(atlas) = Atlas::parse() else {
+        return Err(Skip::AtlasUnusable);
+    };
+    let (x0, y0, x1, y1) = live_rect(&g, &surface);
+    restore_background(&g, &surface, x0, x1, y0, y1);
+    rows(&g, &surface, &atlas, state);
+    status(&g, &surface, &atlas, state);
+    surface.flush_rect(x0, y0, x1, y1);
     Ok(())
 }

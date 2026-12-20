@@ -17,6 +17,7 @@
 use core::ffi::c_void;
 
 pub type Handle = *mut c_void;
+pub type Event = usize;
 pub type Status = usize;
 pub type Tpl = usize;
 pub type PhysAddr = u64;
@@ -26,6 +27,49 @@ pub const EFI_INVALID_PARAMETER: Status = 0x8000_0000_0000_0002;
 pub const EFI_BUFFER_TOO_SMALL: Status = 0x8000_0000_0000_0005;
 pub const EFI_NOT_FOUND: Status = 0x8000_0000_0000_000E;
 pub const EFI_LOAD_ERROR: Status = 0x8000_0000_0000_0001;
+/// `EFI_NOT_READY` — `ReadKeyStroke` with nothing queued.
+pub const EFI_NOT_READY: Status = 0x8000_0000_0000_0006;
+
+/// `EFI_EVENT` notification type: `EVT_TIMER` (UEFI 2.10 §7.1).
+pub const EVT_TIMER: u32 = 0x8000_0000;
+/// `TPL_APPLICATION` — the level a UEFI application runs at.
+pub const TPL_APPLICATION: Tpl = 4;
+/// `EFI_TIMER_DELAY` (UEFI 2.10 §7.3): cancel, periodic, relative.
+pub const TIMER_PERIODIC: u32 = 1;
+pub const TIMER_RELATIVE: u32 = 2;
+
+/// `EFI_INPUT_KEY` — one keystroke from the simple text input protocol: the
+/// scan code for special keys (arrows, …) and the UTF-16 character for
+/// printable ones. UEFI 2.10 §34.8.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct InputKey {
+    pub scan_code: u16,
+    pub unicode_char: u16,
+}
+
+/// `EFI Scan Code` values the boot manager reads (UEFI 2.10 §34.8.1): the two
+/// arrows move the selection; Enter arrives as `\r` in `unicode_char`.
+pub const SCAN_UP: u16 = 0x01;
+pub const SCAN_DOWN: u16 = 0x02;
+
+/// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL_GUID` — 387477C1-69C7-11D2-8E39-00A0C969723B.
+pub const SIMPLE_TEXT_INPUT_PROTOCOL: Guid = Guid::new(
+    0x387477C1,
+    0x69C7,
+    0x11D2,
+    [0x8E, 0x39, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B],
+);
+
+/// `EFI_SIMPLE_TEXT_INPUT_PROTOCOL` (UEFI 2.10 §13.3).
+#[repr(C)]
+pub struct SimpleTextInputProtocol {
+    pub reset: unsafe extern "efiapi" fn(*mut SimpleTextInputProtocol, u8) -> Status,
+    pub read_key_stroke:
+        unsafe extern "efiapi" fn(*mut SimpleTextInputProtocol, *mut InputKey) -> Status,
+    /// `WaitForKey`: an event the firmware signals when a key is queued.
+    pub wait_for_key: Event,
+}
 
 pub fn is_error(status: Status) -> bool {
     status & (1usize << 63) != 0
@@ -99,7 +143,9 @@ pub struct SystemTable {
     pub firmware_vendor: *mut u16,
     pub firmware_revision: u32,
     pub console_in_handle: Handle,
-    pub con_in: *mut c_void,
+    /// `ConIn` — an `EFI_SIMPLE_TEXT_INPUT_PROTOCOL`, where the boot manager
+    /// reads keys.
+    pub con_in: *mut SimpleTextInputProtocol,
     pub console_out_handle: Handle,
     pub con_out: *mut c_void,
     pub standard_error_handle: Handle,
@@ -133,12 +179,18 @@ pub struct BootServices {
     ) -> Status,
     pub allocate_pool: unsafe extern "efiapi" fn(u32, usize, *mut *mut u8) -> Status,
     pub free_pool: unsafe extern "efiapi" fn(*mut u8) -> Status,
-    pub create_event: usize,
-    pub set_timer: usize,
-    pub wait_for_event: usize,
-    pub signal_event: usize,
-    pub close_event: usize,
-    pub check_event: usize,
+    pub create_event: unsafe extern "efiapi" fn(
+        u32,
+        Tpl,
+        Option<unsafe extern "efiapi" fn(Event, *mut c_void)>,
+        *mut c_void,
+        *mut Event,
+    ) -> Status,
+    pub set_timer: unsafe extern "efiapi" fn(Event, u32, u64) -> Status,
+    pub wait_for_event: unsafe extern "efiapi" fn(usize, *const Event, *mut usize) -> Status,
+    pub signal_event: unsafe extern "efiapi" fn(Event) -> Status,
+    pub close_event: unsafe extern "efiapi" fn(Event) -> Status,
+    pub check_event: unsafe extern "efiapi" fn(Event) -> Status,
     pub install_protocol_interface: usize,
     pub reinstall_protocol_interface: usize,
     pub uninstall_protocol_interface: usize,

@@ -825,6 +825,29 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
         }
     }
 
+    // ---- stage: boot manager decision ------------------------------------
+    // The menu is the decision about what this boot does, so it runs here —
+    // after the slot was verified and its confirmation consumed, and *before*
+    // `commit_ab_action`. Only the branch below that actually hands over calls
+    // the commit: a choice that does not hand over can never leave an armed
+    // `boot_nonce` or a counted attempt behind. The entries are built from the
+    // verified slot and the A/B state just read; none of them names a path,
+    // touches the floor, stores a preference, or re-offers a failed candidate.
+    let mut entries: [MenuEntry; MENU_MAX_ENTRIES] =
+        core::array::from_fn(|_| MenuEntry { kind: EntryKind::StartArgus, label: Line::new() });
+    let entry_count = build_entries(meta.as_ref(), manifest.slot, &mut entries);
+    let decision = boot_menu_decision(
+        bs,
+        &st,
+        image_handle,
+        fb,
+        &entries[..entry_count],
+        &mut ser,
+    );
+    // The menu's picture (or the log console it handed back to) is on screen:
+    // the loader's own stage lines must not be drawn across it.
+    let menu_painted = decision.painted;
+
     let loader_range = (li.image_base as u64, li.image_size);
     let kernel_buf = loaded.kernel_buf;
     let kernel_len = loaded.kernel_len;
@@ -835,17 +858,20 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
 
     // ---- stage: metadata commit ------------------------------------------
     // Everything that had to be true before a commit is true now: the slot has
-    // been verified and the handoff below is no longer in doubt. Writes happen
-    // here, while boot services still exist.
-    let armed = commit_ab_action(
-        bs,
-        volume,
-        meta,
-        action,
-        &manifest,
-        confirmed,
-        &mut ser,
-    );
+    // been verified, the confirmation consumed, and the entry chosen. The
+    // commit is made inside the branch that hands over to the kernel and
+    // nowhere else, so the rule holds: an attempt is counted iff the handoff
+    // happens. Writes happen here, while boot services still exist.
+    let armed = match decision.kind {
+        EntryKind::StartArgus => {
+            commit_ab_action(bs, volume, meta, action, &manifest, confirmed, &mut ser)
+        }
+        EntryKind::BootLogConsole => {
+            // The log console entry is the same verified boot with the console
+            // left on screen; it hands over, so it commits like the default.
+            commit_ab_action(bs, volume, meta, action, &manifest, confirmed, &mut ser)
+        }
+    };
 
     // ---- stage: pending floor --------------------------------------------
     // §8: the promotion wrote `pending_floor` before the floor was raised, so a
@@ -1084,19 +1110,6 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     // Writes must happen while boot services still exist, and must happen after
     // every check has passed: a refused boot changes nothing on disk.
     security::commit_boot_state(&loaded.boot_state, floor_now, &mut ser);
-
-    // ---- stage: boot manager screen --------------------------------------
-    // The EMBER menu is what a normal boot shows: it is drawn with no file to
-    // add, and it is drawn here — last, with the security chain already
-    // satisfied — so it is the whole screen rather than something the stage list
-    // has to scroll under. The log above has already gone to serial and stays
-    // there. `\ARGUS\BOOTMENU.CFG` can only take the screen *away* from that
-    // default: `oxr` selects the teal interface, `log` selects no menu at all
-    // and keeps the plain boot log console byte for byte as it was.
-    let menu_painted = match draw_boot_menu(bs, image_handle, fb, &mut ser) {
-        MenuOutcome::Painted => true,
-        MenuOutcome::LogPath | MenuOutcome::Skipped => false,
-    };
 
     // ---- stage: exit boot services --------------------------------------
     let exit_status = exit_boot_services(bs, image_handle, &mut map_key, &mut ser);
@@ -1699,32 +1712,126 @@ fn read_screen_cfg(
 }
 
 // ---------------------------------------------------------------------------
-// Boot manager screen (the EMBER menu, on by default)
+// Boot manager: entries, keyboard, countdown (the EMBER menu)
 // ---------------------------------------------------------------------------
-
-/// The word that moves the screen off the default EMBER menu and onto the
-/// measured teal interface in [`bootmenu`].
-const TEAL_WORD: &str = "oxr";
 
 /// The word that draws no menu at all, leaving the plain boot log console —
 /// the diagnostic path, kept so a screen can never be the only way to see a
 /// boot.
 const LOG_WORD: &str = "log";
 
-/// Which screen the loader draws.
+/// The word that used to select the retired teal screen. The file is still
+/// read so a boot that carries it is not misread, and it no longer changes the
+/// screen: that screen's rows and hints were literals for things the loader
+/// never did (owner's decision, 2026-12-20: only entries that work are shown).
+const RETIRED_TEAL_WORD: &str = "oxr";
+
+/// How long the menu waits with no key before it launches the default entry.
+/// The countdown on screen is the remaining time of the very timer event that
+/// ends in that launch.
+const MENU_TIMEOUT_MS: u64 = 2_000;
+
+/// One UEFI timer tick: the period of the periodic event the countdown is
+/// driven by, in milliseconds and in the 100 ns units `SetTimer` takes.
+const MENU_TICK_MS: u64 = 50;
+const MENU_TICK_100NS: u64 = MENU_TICK_MS * 10_000;
+
+/// The most entries this slice can build.
+const MENU_MAX_ENTRIES: usize = 4;
+
+/// The compiled kinds of boot-manager entries.
 ///
-/// The default is [`MenuChoice::Ember`] and it needs nothing on the ESP. The
-/// optional file `\ARGUS\BOOTMENU.CFG` can only move *away* from it: `oxr` in
-/// the file selects the teal interface, `log` selects no menu at all. Nothing
-/// security-relevant depends on this: every screen is painted after the
-/// manifest has been verified, and the file can only choose which picture is
-/// drawn.
+/// A kind is code the loader has; an entry is a kind plus a label built at
+/// runtime from what the loader knows at this boot (the slot it verified, the
+/// A/B state read from AB.META). A button without code is not an entry.
+#[derive(Clone, Copy, PartialEq)]
+enum EntryKind {
+    /// Launch the verified slot: the automatic path. Every entry names a
+    /// slot; none names a path, and none bypasses `verify_and_load`.
+    StartArgus,
+    /// Leave the boot log console on screen and continue the same boot — the
+    /// existing `log` path, drawn again from the console's own history.
+    BootLogConsole,
+}
+
+impl EntryKind {
+    const fn name(self) -> &'static str {
+        match self {
+            EntryKind::StartArgus => "start-argus",
+            EntryKind::BootLogConsole => "log-console",
+        }
+    }
+}
+
+/// One entry the menu offers: a compiled kind and the label built for it.
+struct MenuEntry {
+    kind: EntryKind,
+    label: Line,
+}
+
+/// The A/B state word shown in the entry label, read from AB.META — never a
+/// literal. `factory` is the state when there is no record yet.
+fn state_word(meta: Option<&abmeta::ReadResult>) -> &'static str {
+    match meta {
+        None => "factory",
+        Some(r) => match r.meta.state {
+            abmeta::state::STABLE | abmeta::state::CANDIDATE_CONFIRMED => "stable",
+            abmeta::state::CANDIDATE_READY | abmeta::state::CANDIDATE_TRYING => "candidate",
+            abmeta::state::ROLLBACK => "ROLLBACK",
+            abmeta::state::FACTORY => "factory",
+            abmeta::state::RECOVERY => "recovery",
+            _ => "unknown",
+        },
+    }
+}
+
+/// Build the entry list from what the loader actually verified this boot.
+///
+/// Only entries that work exist: the slot launch, labelled from the verified
+/// slot and the AB.META state, and the boot log console.
+fn build_entries(
+    meta: Option<&abmeta::ReadResult>,
+    slot: u8,
+    entries: &mut [MenuEntry; MENU_MAX_ENTRIES],
+) -> usize {
+    let mut count = 0;
+
+    let mut label = Line::new();
+    let _ = write!(
+        label,
+        "Start ARGUS - slot {}, {}",
+        security::slot_name(slot),
+        state_word(meta)
+    );
+    entries[count] = MenuEntry { kind: EntryKind::StartArgus, label };
+    count += 1;
+
+    let mut label = Line::new();
+    let _ = write!(label, "Boot log console");
+    entries[count] = MenuEntry { kind: EntryKind::BootLogConsole, label };
+    count += 1;
+
+    count
+}
+
+/// What the menu decided: which entry to run and how it was chosen.
+#[derive(Clone, Copy)]
+struct Decision {
+    kind: EntryKind,
+    /// `key`, `timeout`, `config` (`log` in BOOTMENU.CFG) or `no_menu`.
+    via: &'static str,
+    /// The entry's index in the list; `-1` when no menu was shown.
+    index: i32,
+    /// The menu left its picture on screen: the loader's own stage lines would
+    /// be drawn across it, so they stay on serial only.
+    painted: bool,
+}
+
+/// Which screen `\ARGUS\BOOTMENU.CFG` asks for.
 #[derive(Clone, Copy, PartialEq)]
 enum MenuChoice {
-    /// The ARGUS OS V30 REV22 EMBER menu in [`ember`] — the default screen.
+    /// The EMBER menu with the entries the loader built — the default.
     Ember,
-    /// The measured teal interface in [`bootmenu`], asked for with `oxr`.
-    Teal,
     /// No menu: the boot log console only, asked for with `log`.
     Log,
 }
@@ -1733,7 +1840,6 @@ impl MenuChoice {
     const fn name(self) -> &'static str {
         match self {
             MenuChoice::Ember => "ember",
-            MenuChoice::Teal => "teal",
             MenuChoice::Log => "log",
         }
     }
@@ -1747,95 +1853,327 @@ struct MenuRequest {
 }
 
 impl MenuRequest {
-    /// The default screen: the EMBER menu, with no file to add.
     const fn default_ember() -> Self {
         MenuRequest { choice: MenuChoice::Ember, source: "default" }
     }
 }
 
-/// What happened to the boot manager screen.
-enum MenuOutcome {
-    /// `log` in `\ARGUS\BOOTMENU.CFG`: no menu, the boot log console.
-    LogPath,
-    /// The menu is on screen.
-    Painted,
-    /// The screen was chosen but this mode cannot carry the measured layout.
-    Skipped,
+/// Whole seconds shown for `ms` of real remaining time: rounded up, so the
+/// display never reaches 0 while the launch is still one tick away.
+fn secs_of(ms: u64) -> u32 {
+    ((ms + 999) / 1000) as u32
 }
 
-/// How long the menu is held before the loader launches its default entry.
-///
-/// This is the menu's own timeout — the time a boot manager gives you to pick
-/// something — and nothing is drawn while it runs. It is here because the
-/// screen has to be observable: without it the loader would replace the menu
-/// with the kernel's own block a few milliseconds after drawing it.
-const MENU_HOLD_US: usize = 2_000_000;
+/// The key's name for the serial log.
+fn key_name(key: InputKey) -> &'static str {
+    if key.scan_code == SCAN_UP {
+        "up"
+    } else if key.scan_code == SCAN_DOWN {
+        "down"
+    } else if key.unicode_char == 0x0D || key.unicode_char == 0x0A {
+        "enter"
+    } else {
+        "other"
+    }
+}
 
-/// Draw the boot manager screen: the EMBER menu unless the ESP asks otherwise.
-fn draw_boot_menu(
+/// Run the boot manager: paint the menu, read the keyboard, run the countdown,
+/// and say which entry was chosen and how.
+///
+/// The countdown is a UEFI periodic timer event (`SetTimer`, `WaitForEvent`):
+/// every tick takes exactly one [`MENU_TICK_MS`] off the remaining time, the
+/// number on screen is derived from that remaining time, and its expiry is
+/// what launches the default entry. The keyboard is polled with
+/// `ReadKeyStroke`; any key stops the countdown, the arrows move the
+/// selection, and Enter activates the selected entry.
+///
+/// This function reads no security state and writes none: an entry names a
+/// slot, and everything an entry launches goes through the same verified
+/// functions the automatic path already ran.
+fn boot_menu_decision(
     bs: &BootServices,
+    st: &SystemTable,
     image_handle: Handle,
     fb: FramebufferInfo,
+    entries: &[MenuEntry],
     ser: &mut Serial,
-) -> MenuOutcome {
+) -> Decision {
+    let default_index = 0usize;
     let request = bootmenu_choice(bs, image_handle, ser);
-    let theme = request.choice;
-    if theme == MenuChoice::Log {
-        // The diagnostic path: the boot log console has been drawing since the
-        // banner and nothing covers it.
+    if request.choice == MenuChoice::Log {
+        // The diagnostic path: no menu at all, the boot log console stays.
         let _ = writeln!(
             ser,
             "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason=log_requested theme=log source={}",
             bootmenu::CFG_PATH, request.source
         );
-        return MenuOutcome::LogPath;
+        let decision = Decision {
+            kind: EntryKind::BootLogConsole,
+            via: "config",
+            index: -1,
+            painted: false,
+        };
+        let _ = writeln!(
+            ser,
+            "[ARGUS-LOADER] stage=bootmenu event=entry name={} via=config path={} source={}",
+            decision.kind.name(),
+            bootmenu::CFG_PATH,
+            request.source
+        );
+        return decision;
     }
-    let painted = match theme {
-        MenuChoice::Teal => bootmenu::paint(fb),
-        _ => ember::paint(fb),
+
+    let mut labels: [&str; MENU_MAX_ENTRIES] = [""; MENU_MAX_ENTRIES];
+    for (i, entry) in entries.iter().enumerate() {
+        labels[i] = entry.label.as_str();
+    }
+    let mut state = ember::MenuState {
+        labels: &labels[..entries.len()],
+        selected: default_index,
+        countdown: ember::Countdown::Running(secs_of(MENU_TIMEOUT_MS)),
     };
-    match painted {
+
+    match ember::paint(fb, &state) {
         Ok(()) => {
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={} theme={} source={}",
+                "[ARGUS-LOADER] stage=bootmenu event=painted path={} canvas={}x{} atlas={} theme={} source={} entries={} selected={} countdown_ms={}",
                 bootmenu::CFG_PATH,
                 fb.width,
                 fb.height,
                 "host-generated",
-                theme.name(),
-                request.source
+                request.choice.name(),
+                request.source,
+                entries.len(),
+                state.selected,
+                MENU_TIMEOUT_MS
             );
-            // SAFETY: boot services are still live here — ExitBootServices has
-            // not run yet — and `stall` only spends time.
-            let _ = unsafe { (bs.stall)(MENU_HOLD_US) };
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=hold result=timeout hold_ms={} action=launch_default",
-                MENU_HOLD_US / 1000
+                "[ARGUS-LOADER] stage=bootmenu event=countdown secs={} remaining_ms={}",
+                secs_of(MENU_TIMEOUT_MS),
+                MENU_TIMEOUT_MS
             );
-            MenuOutcome::Painted
         }
         Err(skip) => {
+            // No menu could be painted: the log console is on screen and the
+            // default entry launches, exactly as a boot without a menu would.
             let _ = writeln!(
                 ser,
                 "[ARGUS-LOADER] stage=bootmenu event=skipped path={} reason={} theme={} source={}",
                 bootmenu::CFG_PATH,
                 skip.reason(),
-                theme.name(),
+                request.choice.name(),
                 request.source
             );
-            MenuOutcome::Skipped
+            let decision = Decision {
+                kind: entries[default_index].kind,
+                via: "no_menu",
+                index: default_index as i32,
+                painted: false,
+            };
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=bootmenu event=entry name={} via=no_menu selected={}",
+                decision.kind.name(),
+                default_index
+            );
+            return decision;
         }
     }
+
+    // ---- the countdown's timer: one periodic UEFI event ------------------
+    let mut timer: Event = 0;
+    let created = unsafe {
+        (bs.create_event)(
+            EVT_TIMER,
+            TPL_APPLICATION,
+            None,
+            core::ptr::null_mut(),
+            &mut timer as *mut Event,
+        )
+    };
+    let mut timer_ok = !is_error(created) && timer != 0;
+    if timer_ok {
+        let armed = unsafe { (bs.set_timer)(timer, TIMER_PERIODIC, MENU_TICK_100NS) };
+        if is_error(armed) {
+            timer_ok = false;
+        }
+    }
+    if !timer_ok {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-LOADER] stage=bootmenu event=timer result=unavailable status=0x{:x} fallback=stall",
+            created
+        );
+    }
+
+    let con_in = st.con_in;
+    if con_in.is_null() {
+        let _ = writeln!(
+            ser,
+            "[ARGUS-LOADER] stage=bootmenu event=keyboard result=absent detail=\"no simple text input; the countdown alone decides\""
+        );
+    }
+
+    let mut remaining_ms = MENU_TIMEOUT_MS;
+    let mut shown_secs = secs_of(remaining_ms);
+    let mut stopped = false;
+
+    let decision = 'wait: loop {
+        // 1. Every key the firmware has queued, one ReadKeyStroke at a time.
+        //    A key stops the countdown for good; the arrows move the selection
+        //    and Enter activates what is selected.
+        if !con_in.is_null() {
+            loop {
+                let mut key = InputKey::default();
+                // SAFETY: `con_in` is the firmware's EFI_SIMPLE_TEXT_INPUT_PROTOCOL
+                // for ConIn, live until ExitBootServices (not called yet), and
+                // `key` is a valid out-parameter for one EFI_INPUT_KEY.
+                let status = unsafe { ((*con_in).read_key_stroke)(con_in, &mut key) };
+                if is_error(status) {
+                    // EFI_NOT_READY: nothing more queued.
+                    break;
+                }
+                stopped = true;
+                state.countdown = ember::Countdown::Stopped;
+                let name = key_name(key);
+                match name {
+                    "up" | "down" => {
+                        let previous = state.selected;
+                        if name == "up" {
+                            state.selected = if previous == 0 {
+                                entries.len() - 1
+                            } else {
+                                previous - 1
+                            };
+                        } else {
+                            state.selected = if previous + 1 >= entries.len() {
+                                0
+                            } else {
+                                previous + 1
+                            };
+                        }
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-LOADER] stage=bootmenu event=key key={} scan=0x{:02x} unicode=0x{:04x} action=select previous={} selected={} countdown=stopped remaining_ms={}",
+                            name, key.scan_code, key.unicode_char, previous, state.selected, remaining_ms
+                        );
+                        let _ = ember::update(fb, &state);
+                    }
+                    "enter" => {
+                        let entry = &entries[state.selected];
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-LOADER] stage=bootmenu event=key key=enter scan=0x{:02x} unicode=0x{:04x} action=activate selected={} entry={} countdown=stopped remaining_ms={}",
+                            key.scan_code, key.unicode_char, state.selected, entry.kind.name(), remaining_ms
+                        );
+                        break 'wait Decision {
+                            kind: entry.kind,
+                            via: "key",
+                            index: state.selected as i32,
+                            painted: true,
+                        };
+                    }
+                    _ => {
+                        let _ = writeln!(
+                            ser,
+                            "[ARGUS-LOADER] stage=bootmenu event=key key={} scan=0x{:02x} unicode=0x{:04x} action=stop selected={} countdown=stopped remaining_ms={}",
+                            name, key.scan_code, key.unicode_char, state.selected, remaining_ms
+                        );
+                        let _ = ember::update(fb, &state);
+                    }
+                }
+            }
+        }
+
+        // 2. The countdown: only while no key has stopped it. Each UEFI timer
+        //    tick takes one tick off the remaining time.
+        if !stopped {
+            if timer_ok {
+                let events = [timer];
+                let mut index = 0usize;
+                // SAFETY: `events` holds one live event; the firmware writes
+                // the index of the signalled event into `index`.
+                let waited = unsafe {
+                    (bs.wait_for_event)(1, events.as_ptr(), &mut index as *mut usize)
+                };
+                if is_error(waited) {
+                    // SAFETY: boot services are live; a stall only spends time.
+                    let _ = unsafe { (bs.stall)(MENU_TICK_MS as usize * 1000) };
+                }
+            } else {
+                // SAFETY: as above — the documented fallback when no event
+                // timer can be created.
+                let _ = unsafe { (bs.stall)(MENU_TICK_MS as usize * 1000) };
+            }
+            remaining_ms = remaining_ms.saturating_sub(MENU_TICK_MS);
+            if remaining_ms == 0 {
+                let entry = &entries[default_index];
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=bootmenu event=hold result=timeout hold_ms={} action=launch_default entry={} selected={}",
+                    MENU_TIMEOUT_MS,
+                    entry.kind.name(),
+                    default_index
+                );
+                break 'wait Decision {
+                    kind: entry.kind,
+                    via: "timeout",
+                    index: default_index as i32,
+                    painted: true,
+                };
+            }
+            let secs = secs_of(remaining_ms);
+            if secs != shown_secs {
+                shown_secs = secs;
+                state.countdown = ember::Countdown::Running(secs);
+                let _ = ember::update(fb, &state);
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=bootmenu event=countdown secs={} remaining_ms={}",
+                    secs, remaining_ms
+                );
+            }
+        } else {
+            // The countdown is stopped: nothing here is timed any more and the
+            // screen waits for the next key. Poll briefly rather than spin.
+            // SAFETY: boot services are live; a stall only spends time.
+            let _ = unsafe { (bs.stall)(10_000) };
+        }
+    };
+
+    // The timer event is ours and boot services are still live: close it.
+    if timer_ok {
+        let _ = unsafe { (bs.close_event)(timer) };
+    }
+
+    // The boot log console entry gives the screen back to the log: redrawn
+    // from the console's own history, exactly as the `log` path leaves it, and
+    // the loader's later stage lines continue on it.
+    let mut decision = decision;
+    if decision.kind == EntryKind::BootLogConsole && decision.painted {
+        screen::console_again();
+        decision.painted = false;
+    }
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=bootmenu event=entry name={} via={} selected={}",
+        decision.kind.name(),
+        decision.via,
+        decision.index
+    );
+    decision
 }
 
 /// Which screen `\ARGUS\BOOTMENU.CFG` asks for — the EMBER menu when the file
 /// is absent, unreadable or says none of the known words.
 ///
 /// The file is read into a pool buffer and given straight back; only the words
-/// are taken out of it. `log` wins over `oxr` if a file somehow carries both,
-/// because the diagnostic path must never be the one that gets overridden.
+/// are taken out of it. `log` wins over anything else if a file somehow
+/// carries both, because the diagnostic path must never be the one that gets
+/// overridden. `oxr` used to select the retired teal screen; it is accepted
+/// and changes nothing now.
 fn bootmenu_choice(
     bs: &BootServices,
     image_handle: Handle,
@@ -1861,14 +2199,15 @@ fn bootmenu_choice(
     match security::read_file(bs, sfs, bootmenu::CFG_PATH, 32) {
         Ok((buf, len)) => {
             let mut choice = MenuChoice::Ember;
+            let mut retired = false;
             if !buf.is_null() && len > 0 {
                 // SAFETY: `read_file` returned a pool buffer holding `len`
                 // initialised bytes, and nothing else has touched it.
                 let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
                 if contains_word(bytes, LOG_WORD.as_bytes()) {
                     choice = MenuChoice::Log;
-                } else if contains_word(bytes, TEAL_WORD.as_bytes()) {
-                    choice = MenuChoice::Teal;
+                } else if contains_word(bytes, RETIRED_TEAL_WORD.as_bytes()) {
+                    retired = true;
                 }
             }
             // Give the pool buffer back rather than holding it until
@@ -1880,10 +2219,11 @@ fn bootmenu_choice(
             }
             let _ = writeln!(
                 ser,
-                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={} theme={} source=config",
+                "[ARGUS-LOADER] stage=bootmenu event=present path={} bytes={} theme={} source=config oxr_retired={}",
                 bootmenu::CFG_PATH,
                 len,
-                choice.name()
+                choice.name(),
+                retired as u8
             );
             MenuRequest { choice, source: "config" }
         }
