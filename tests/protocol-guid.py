@@ -24,6 +24,7 @@ EXPECTED = {
     "ACPI_TABLE_GUID":                "30:2d:9d:eb:88:2d:d3:11:9a:16:00:90:27:3f:c1:4d",
     "ACPI_20_TABLE_GUID":             "71:e8:68:88:f1:e4:d3:11:bc:22:00:80:c7:3c:88:81",
     "GRAPHICS_OUTPUT_PROTOCOL":       "de:a9:42:90:dc:23:38:4a:96:fb:7a:de:d0:80:51:6a",
+    "SIMPLE_TEXT_INPUT_PROTOCOL":     "c1:77:74:38:c7:69:d2:11:8e:39:00:a0:c9:69:72:3b",
 }
 
 PATTERN = re.compile(

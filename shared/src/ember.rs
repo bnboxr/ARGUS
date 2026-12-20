@@ -46,6 +46,28 @@ use crate::paint::{approx_sqrt, ceil_i, floor_i, lerp, Atlas, Skip, Surface};
 /// The file on the ESP whose *contents* select this screen: `ember`.
 pub const THEME_WORD: &str = "ember";
 
+/// Where the real countdown stands, as the screen shows it.
+///
+/// It is always the state of the UEFI timer that will launch the default entry:
+/// `Running(secs)` while it is armed for that many more whole seconds, and
+/// `Stopped` once a key has stopped it. Nothing displays a number that is not
+/// this value.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Countdown {
+    Running(u32),
+    Stopped,
+}
+
+/// The live parts of the boot menu: the entries the loader really offers,
+/// which one is selected, and the countdown. Everything else on the screen is
+/// the theme, fixed by geometry.
+#[derive(Clone, Copy)]
+pub struct MenuState<'a> {
+    pub labels: &'a [&'a str],
+    pub selected: usize,
+    pub countdown: Countdown,
+}
+
 /// The canvas the theme was measured on: `GRUB-PREVIEW.png`, 1920x1080.
 const REF_W: u32 = 1920;
 const REF_H: u32 = 1080;
@@ -63,6 +85,79 @@ const CANVAS_PIXELS: usize = REF_W as usize * REF_H as usize;
 /// for; a bigger framebuffer composes straight into it instead
 /// (`Surface::buffered` falls back), so nothing here limits the resolution.
 static mut CANVAS: [u32; CANVAS_PIXELS] = [0; CANVAS_PIXELS];
+
+/// What the desktop and the frame's halo look like behind the live menu box,
+/// as [`paint`] left them.
+///
+/// Nothing else the screen draws reaches into the menu box: the header band,
+/// the rules and the footer all sit outside it, and the rows and status lines
+/// are redrawn on every [`update`]. So the background under the box is the same
+/// every time and does not have to be recomputed per key — under TCG that
+/// per-pixel halo evaluation was 85% of an [`update`].
+const BG_CACHE_W: usize = 1024;
+const BG_CACHE_H: usize = 448;
+static mut BG_CACHE: [u32; BG_CACHE_W * BG_CACHE_H] = [0; BG_CACHE_W * BG_CACHE_H];
+/// The canvas geometry the cache holds: `(width, x0, y0, x1, y1)`.
+static mut BG_CACHED: Option<(u32, u32, u32, u32, u32)> = None;
+
+/// The composed canvas, as paint and update both see it.
+///
+/// # Safety
+/// One screen at a time on one thread, as for `CANVAS` itself.
+unsafe fn canvas_slice() -> &'static mut [u32] {
+    core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(CANVAS) as *mut u32, CANVAS_PIXELS)
+}
+
+/// Save the pixels under the live menu box from the composed canvas.
+fn remember_background(g: &Geo, surface: &Surface) {
+    let (x0, y0, x1, y1) = live_rect(g, surface);
+    // SAFETY: one screen at a time on one thread, as for `CANVAS`.
+    unsafe {
+        BG_CACHED = None;
+        let w = (x1 - x0) as usize;
+        let h = (y1 - y0) as usize;
+        if !surface.is_buffered() || w == 0 || h == 0 || w > BG_CACHE_W || h > BG_CACHE_H {
+            return;
+        }
+        let canvas = canvas_slice();
+        let stride = surface.width as usize;
+        let cache = core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(BG_CACHE) as *mut u32,
+            BG_CACHE_W * BG_CACHE_H,
+        );
+        for row in 0..h {
+            let src = &canvas[(y0 as usize + row) * stride + x0 as usize..][..w];
+            cache[row * BG_CACHE_W..][..w].copy_from_slice(src);
+        }
+        BG_CACHED = Some((surface.width, x0, y0, x1, y1));
+    }
+}
+
+/// Put the saved background back under the live menu box. False when this
+/// canvas has no saved background, in which case the caller recomputes it.
+fn restore_cached_background(surface: &Surface, rect: (u32, u32, u32, u32)) -> bool {
+    let (x0, y0, x1, y1) = rect;
+    // SAFETY: as in `remember_background`.
+    unsafe {
+        if !surface.is_buffered() || BG_CACHED != Some((surface.width, x0, y0, x1, y1)) {
+            return false;
+        }
+        let canvas = canvas_slice();
+        let w = (x1 - x0) as usize;
+        let h = (y1 - y0) as usize;
+        let stride = surface.width as usize;
+        let cache = core::slice::from_raw_parts(
+            core::ptr::addr_of!(BG_CACHE) as *const u32,
+            BG_CACHE_W * BG_CACHE_H,
+        );
+        for row in 0..h {
+            let src = &cache[row * BG_CACHE_W..][..w];
+            let dst = &mut canvas[(y0 as usize + row) * stride + x0 as usize..][..w];
+            dst.copy_from_slice(src);
+        }
+    }
+    true
+}
 
 // ---- colour tokens ---------------------------------------------------------
 /// The desktop behind everything: `#080808` measured on the reference capture,
@@ -491,6 +586,14 @@ fn segment(surface: &Surface, x0: f64, y0: f64, x1: f64, y1: f64, half: f64, rgb
 ///
 /// The `A` is concave (its counter is part of the outline) and the slashes are
 /// skewed bars, so this is a general even-odd fill rather than a triangle one.
+///
+/// Each of the four sub-rows of a pixel row is crossed against the edges once;
+/// the sorted crossings bound the spans where samples are inside, and the
+/// samples in each column of a span are counted from those bounds. Testing all
+/// 16 samples against every edge instead was the dominant cost of a key's
+/// repaint under TCG, where one floating-point instruction costs over a
+/// hundred cycles. The pixels are the same: a sample is inside exactly when
+/// the even-odd rule says so.
 fn polygon(surface: &Surface, points: &[(f64, f64)], rgb: u32) {
     let mut minx = f64::MAX;
     let mut maxx = f64::MIN;
@@ -514,6 +617,92 @@ fn polygon(surface: &Surface, points: &[(f64, f64)], rgb: u32) {
     let x1 = ceil_i(maxx);
     let y0 = floor_i(miny);
     let y1 = ceil_i(maxy);
+    const N: i32 = 4;
+    let step = 1.0 / N as f64;
+    // The scanline walk keeps one count per column of the bounding box and one
+    // crossing per edge; shapes wider than that (none on this screen) take the
+    // per-sample path instead.
+    const CHUNK: usize = 128;
+    if points.len() > 32 || (x1 - x0 + 1) as usize > CHUNK {
+        polygon_samples(surface, points, rgb, x0, y0, x1, y1);
+        return;
+    }
+    let width = (x1 - x0 + 1) as usize;
+    let mut cov = [0u16; CHUNK];
+    let mut cross = [0.0f64; 32];
+    let n_edges = points.len();
+    for y in y0..=y1 {
+        for c in cov[..width].iter_mut() {
+            *c = 0;
+        }
+        for sy in 0..N {
+            let py = y as f64 + (sy as f64 + 0.5) * step;
+            let mut n = 0usize;
+            let mut j = n_edges - 1;
+            for i in 0..n_edges {
+                let (xi, yi) = points[i];
+                let (xj, yj) = points[j];
+                if (yi > py) != (yj > py) {
+                    cross[n] = xi + (py - yi) / (yj - yi) * (xj - xi);
+                    n += 1;
+                }
+                j = i;
+            }
+            // Insertion sort: n is at most the edge count.
+            for a in 1..n {
+                let v = cross[a];
+                let mut b = a;
+                while b > 0 && cross[b - 1] > v {
+                    cross[b] = cross[b - 1];
+                    b -= 1;
+                }
+                cross[b] = v;
+            }
+            let mut k = 0;
+            while k + 1 < n {
+                let xa = cross[k];
+                let xb = cross[k + 1];
+                k += 2;
+                let c0 = floor_i(xa).max(x0);
+                let c1 = ceil_i(xb).min(x1);
+                for c in c0..=c1 {
+                    let base = c as f64;
+                    if base >= xb || base + 1.0 <= xa {
+                        continue;
+                    }
+                    let mut inside = 0u16;
+                    for sx in 0..N {
+                        let px = base + (sx as f64 + 0.5) * step;
+                        if px >= xa && px < xb {
+                            inside += 1;
+                        }
+                    }
+                    cov[(c - x0) as usize] += inside;
+                }
+            }
+        }
+        for c in 0..width {
+            let inside = cov[c] as u32;
+            if inside == 0 {
+                continue;
+            }
+            let a = (inside * 255) / (N * N) as u32;
+            surface.blend((x0 + c as i32) as u32, y as u32, rgb, a);
+        }
+    }
+}
+
+/// The per-sample fill: every one of the 16 sub-samples is tested against the
+/// whole outline. Kept for outlines the scanline walk does not take.
+fn polygon_samples(
+    surface: &Surface,
+    points: &[(f64, f64)],
+    rgb: u32,
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+) {
     const N: i32 = 4;
     let step = 1.0 / N as f64;
     for y in y0..=y1 {
@@ -545,9 +734,13 @@ fn point_in_polygon(px: f64, py: f64, points: &[(f64, f64)]) -> bool {
         let (xi, yi) = points[i];
         let (xj, yj) = points[j];
         if (yi > py) != (yj > py) {
-            let t = (py - yi) / (yj - yi);
-            let x_cross = xi + t * (xj - xi);
-            if px < x_cross {
+            // The crossing is `px < xi + (py - yi)(xj - xi)/(yj - yi)`. Multiply
+            // through by the edge's dy — a division per edge per 4x4 sample was
+            // measurable under TCG — and flip the comparison when dy < 0.
+            let dy = yj - yi;
+            let lhs = (px - xi) * dy;
+            let rhs = (py - yi) * (xj - xi);
+            if if dy > 0.0 { lhs < rhs } else { lhs > rhs } {
                 inside = !inside;
             }
         }
@@ -885,27 +1078,27 @@ fn row_baseline(g: &Geo, top: i32) -> i32 {
     top + (g.item_h - FONT_H) / 2 + (FONT_H - FONT_DESCENT)
 }
 
-/// The three menu rows: outline, fill when selected, icon and label.
-fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
-    const LABELS: [&str; 3] = [
-        "ARGUS OS (default)",
-        "Advanced options for ARGUS OS",
-        "System setup (UEFI)",
-    ];
+/// The menu rows: outline, fill when selected, icon and label — one row per
+/// entry the loader really offers, with the selection at `state.selected`.
+///
+/// The labels are not a literal list: they come from the loader, which builds
+/// them from what it knows at this boot (the slot, the A/B state). A row that
+/// would fall out of the menu box is not drawn: the box is the theme's, and a
+/// row outside it would be a layout defect.
+fn rows(g: &Geo, surface: &Surface, atlas: &Atlas, state: &MenuState) {
     let border = g.px(2.0, MIN_LINE as i32) as f64;
     let hairline = g.len(1.4, MIN_LINE * 0.5);
     let limit = g.menu_y + g.menu_h;
-    for (index, label) in LABELS.iter().enumerate() {
+    for (index, label) in state.labels.iter().enumerate() {
         let top = g.menu_y + g.item_pitch * index as i32;
         let bottom = top + g.item_h - 1;
-        // A row that would fall out of the menu box is not drawn: the box is
-        // the theme's, and a row outside it would be a layout defect.
         if bottom >= limit {
             break;
         }
         let left = g.menu_x;
         let right = g.menu_x + g.menu_w - 1;
-        if index == 0 {
+        let selected = index == state.selected;
+        if selected {
             surface.rounded_rect(left, top, right, bottom, g.row_radius, ROW_FILL_SELECTED);
             surface.rounded_rect_border(
                 left,
@@ -931,7 +1124,8 @@ fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
         // Icon box: item_padding in, then icon_width, then item_icon_space.
         let icon_x = (left + g.item_pad) as f64;
         let icon_y = (top + (g.item_h - g.icon_h) / 2) as f64;
-        let ink = if index == 0 { MARK } else { MARK_DIM };
+        let ink = if selected { MARK } else { MARK_DIM };
+        let seam = if selected { ROW_FILL_SELECTED } else { DESKTOP };
         mark(
             surface,
             icon_x,
@@ -939,16 +1133,95 @@ fn rows(g: &Geo, surface: &Surface, atlas: &Atlas) {
             g.icon_w as f64,
             g.icon_h as f64,
             ink,
-            ROW_FILL_SELECTED,
+            seam,
         );
 
         let text_x = left + g.item_pad + g.icon_w + g.icon_space;
-        let colour = if index == 0 {
-            TEXT_ROW_SELECTED
-        } else {
-            TEXT_ROW
-        };
+        let colour = if selected { TEXT_ROW_SELECTED } else { TEXT_ROW };
         surface.text(atlas, MONO_ROW, text_x, row_baseline(g, top), label, colour);
+    }
+}
+
+/// The two lines under the rows: what the keyboard does, and where the real
+/// countdown stands.
+///
+/// Both are live facts, not decoration: the arrows and Enter are read from the
+/// firmware's keyboard, and the number is the remaining time of the UEFI timer
+/// event that launches the default entry when it expires.
+fn status(g: &Geo, surface: &Surface, atlas: &Atlas, state: &MenuState) {
+    let x = g.menu_x + g.item_pad;
+    let bottom = g.menu_y + g.menu_h;
+    let countdown_baseline = bottom - g.px(22.0, 20);
+    let hints_baseline = countdown_baseline - g.px(28.0, 20);
+    surface.text(
+        atlas,
+        MONO_ROW,
+        x,
+        hints_baseline,
+        "[ \u{2191} / \u{2193} ] SELECT   [ ENTER ] LAUNCH",
+        TEXT_ROW,
+    );
+    let mut text = crate::fbcon::Line::new();
+    use core::fmt::Write;
+    match state.countdown {
+        Countdown::Running(secs) => {
+            let _ = write!(text, "AUTO BOOT IN {} S", secs);
+        }
+        Countdown::Stopped => {
+            let _ = write!(text, "AUTO BOOT STOPPED - PRESS ENTER TO LAUNCH");
+        }
+    }
+    surface.text(
+        atlas,
+        MONO_ROW,
+        x,
+        countdown_baseline,
+        text.as_str(),
+        TEXT_ROW_SELECTED,
+    );
+}
+
+/// The rectangle the live part of the menu occupies: the rows and the two
+/// status lines, from the top of the first row to the bottom of the menu box.
+fn live_rect(g: &Geo, surface: &Surface) -> (u32, u32, u32, u32) {
+    let x0 = g.menu_x.max(0) as u32;
+    let x1 = (g.menu_x + g.menu_w).max(0).min(surface.width as i32) as u32;
+    let y0 = g.menu_y.max(0) as u32;
+    let y1 = (g.menu_y + g.menu_h).max(0).min(surface.height as i32) as u32;
+    (x0.min(x1), y0.min(y1), x1, y1)
+}
+
+/// Put the desktop back behind `x0..x1` on rows `y0..y1`, exactly as
+/// [`background`] painted it: the fill, then the frame's halo on the rows where
+/// it reaches. The menu box sits too far from the frame for the glow to pass
+/// the threshold, but this is the same computation, not a guess about it.
+fn restore_background(g: &Geo, surface: &Surface, x0: u32, x1: u32, y0: u32, y1: u32) {
+    for y in y0..y1.min(surface.height) {
+        surface.row_fill(y, x0, x1, DESKTOP);
+        let py = y as f64 + 0.5;
+        let (band_x0, band_x1) = halo_band(g, py, surface.width);
+        let sx0 = band_x0.max(x0);
+        let sx1 = band_x1.min(x1);
+        if sx1 <= sx0 {
+            continue;
+        }
+        for x in sx0..sx1 {
+            let px = x as f64 + 0.5;
+            let w = corner_weight(g, px, py);
+            if w < 0.004 {
+                continue;
+            }
+            let d = g.outer.sdf(px, py).abs();
+            if d > g.at(420.0) {
+                continue;
+            }
+            let glow = halo(d, g.s) * w;
+            if glow <= 1.0 {
+                continue;
+            }
+            let a = glow.min(240.0) as u32;
+            surface.blend(x, y, FRAME_HOT, a);
+        }
     }
 }
 
@@ -1052,12 +1325,13 @@ fn footer(g: &Geo, surface: &Surface, atlas: &Atlas) {
     );
 }
 
-/// Draw the EMBER screen into `fb`, at whatever resolution `fb` is.
+/// Draw the EMBER screen into `fb`, at whatever resolution `fb` is, with the
+/// entries, selection and countdown from `state`.
 ///
 /// Returns [`Skip::CanvasTooSmall`] when the mode cannot carry the layout: the
 /// boot log console has been drawing since the banner and is left on screen, so
 /// the machine still shows a readable boot rather than a shrunken design.
-pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
+pub fn paint(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
     // SAFETY: the loader paints one screen at a time on one thread, and the
     // borrow ends when `paint` returns — nothing else refers to `CANVAS`.
     let canvas = unsafe {
@@ -1074,12 +1348,45 @@ pub fn paint(fb: FramebufferInfo) -> Result<(), Skip> {
         return Err(Skip::AtlasUnusable);
     };
     background(&g, &surface);
+    remember_background(&g, &surface);
     rules(&g, &surface);
     header(&g, &surface, &atlas);
-    rows(&g, &surface, &atlas);
+    rows(&g, &surface, &atlas, state);
+    status(&g, &surface, &atlas, state);
     footer(&g, &surface, &atlas);
     // The screen is composed; this is the only place it reaches the
     // framebuffer, one run of `width` pixels per row.
     surface.flush();
+    Ok(())
+}
+
+/// Redraw only the live part of an already-painted menu — the rows and the two
+/// status lines — from `state`, and flush just that rectangle.
+///
+/// This is what a countdown tick and a selection move call. It leaves the rest
+/// of the composed canvas untouched, so the cost is the menu box (a few tens
+/// of thousands of pixels), not the 2 M pixel frame a full [`paint`] costs.
+pub fn update(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
+    // SAFETY: as in `paint` — one screen at a time on one thread.
+    let canvas = unsafe {
+        core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(CANVAS) as *mut u32,
+            CANVAS_PIXELS,
+        )
+    };
+    let surface = Surface::buffered(fb, canvas)?;
+    let Some(g) = Geo::new(surface.width, surface.height) else {
+        return Err(Skip::CanvasTooSmall);
+    };
+    let Some(atlas) = Atlas::parse() else {
+        return Err(Skip::AtlasUnusable);
+    };
+    let (x0, y0, x1, y1) = live_rect(&g, &surface);
+    if !restore_cached_background(&surface, (x0, y0, x1, y1)) {
+        restore_background(&g, &surface, x0, x1, y0, y1);
+    }
+    rows(&g, &surface, &atlas, state);
+    status(&g, &surface, &atlas, state);
+    surface.flush_rect(x0, y0, x1, y1);
     Ok(())
 }

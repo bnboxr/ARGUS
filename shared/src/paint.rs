@@ -239,6 +239,13 @@ impl Surface {
         })
     }
 
+    /// True when this surface composes into a RAM canvas: the framebuffer is
+    /// then written only by [`Surface::flush`] or [`Surface::flush_rect`], and
+    /// the canvas holds exactly the pixels the screen has drawn.
+    pub fn is_buffered(&self) -> bool {
+        !self.back.is_null()
+    }
+
     /// A surface that composes into `canvas` and writes the framebuffer only in
     /// [`Surface::flush`].
     ///
@@ -277,6 +284,41 @@ impl Surface {
                 let src = self.back.add(y as usize * self.width as usize) as *const u8;
                 let dst = self.base.add(y as usize * self.stride as usize * 4);
                 core::ptr::copy_nonoverlapping(src, dst, row_bytes);
+            }
+        }
+    }
+
+    /// Write one rectangle of the composed canvas to the framebuffer: rows
+    /// `y0..y1`, columns `x0..x1`. The boot menu's countdown ticks and its
+    /// selection moves redraw a small box, and sending the whole 2 M pixel
+    /// frame for that would be an access it does not need.
+    ///
+    /// Does nothing on a surface that was not built with [`Surface::buffered`]:
+    /// an unbuffered surface writes every pixel straight to the framebuffer, so
+    /// there is nothing left to flush.
+    pub fn flush_rect(&self, x0: u32, y0: u32, x1: u32, y1: u32) {
+        if self.back.is_null() {
+            return;
+        }
+        let x0 = x0.min(self.width);
+        let x1 = x1.min(self.width);
+        let y1 = y1.min(self.height);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let bytes = (x1 - x0) as usize * 4;
+        for y in y0..y1 {
+            // SAFETY: `x0..x1` and `y0..y1` are inside the canvas and the
+            // surface (`width`, `height`, `stride >= width`), and the source
+            // canvas is a different allocation from the framebuffer.
+            unsafe {
+                let src = self
+                    .back
+                    .add(y as usize * self.width as usize + x0 as usize) as *const u8;
+                let dst = self
+                    .base
+                    .add((y as usize * self.stride as usize + x0 as usize) * 4);
+                core::ptr::copy_nonoverlapping(src, dst, bytes);
             }
         }
     }
@@ -493,23 +535,112 @@ impl Surface {
         let hy = (y1 - y0 + 1) as f64 * 0.5 - radius;
         let qx = (x as f64 + 0.5 - cx).abs() - hx;
         let qy = (y as f64 + 0.5 - cy).abs() - hy;
-        let ax = qx.max(0.0);
-        let ay = qy.max(0.0);
-        approx_sqrt(ax * ax + ay * ay) + qx.max(qy).min(0.0) - radius
+        // Away from the four corner quadrants the distance is `max(qx, qy)`,
+        // and the square root is only needed where both are positive — a
+        // radius-sized square at each corner. The root is the expensive part
+        // under emulation, so it is not evaluated for the straight runs.
+        if qx > 0.0 && qy > 0.0 {
+            approx_sqrt(qx * qx + qy * qy) - radius
+        } else {
+            qx.max(qy) - radius
+        }
+    }
+
+    /// Blend `rgb` at one constant coverage `a` over `x0..x1` of row `y`.
+    ///
+    /// The straight sides of a rounded rectangle have the same signed distance
+    /// along the whole run, so a per-pixel evaluation turns into one run.
+    pub fn row_blend(&self, y: u32, x0: u32, x1: u32, rgb: u32, a: u32) {
+        if a == 0 {
+            return;
+        }
+        if a >= 255 {
+            self.row_fill(y, x0, x1, rgb);
+            return;
+        }
+        let x0 = x0.min(self.width);
+        let x1 = x1.min(self.width);
+        if y >= self.height || x1 <= x0 {
+            return;
+        }
+        for x in x0..x1 {
+            self.blend(x, y, rgb, a);
+        }
+    }
+
+    /// Walk a rounded rectangle row by row: the straight run between the two
+    /// corner zones is handed to `middle` as one span with its signed distance
+    /// (`qy - r`, the same for every pixel of the run because `qx <= -2.5`
+    /// there), and the `radius + 2` columns at each end to `edge` per pixel
+    /// with the exact distance.
+    ///
+    /// This is the cost-critical path of the boot menu: under TCG a per-pixel
+    /// float evaluation is thousands of cycles, and evaluating a 42-row,
+    /// 998-column row twice was the whole of a key's repaint time. The pixels
+    /// are the same as evaluating every one of them.
+    fn rounded_rect_rows(
+        &self,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        radius: f64,
+        mut middle: impl FnMut(u32, f64, u32, u32),
+        mut edge: impl FnMut(i32, i32, f64),
+    ) {
+        if x1 < x0 || y1 < y0 || self.width == 0 || self.height == 0 {
+            return;
+        }
+        let cy = (y0 as f64 + y1 as f64 + 1.0) * 0.5;
+        let hy = (y1 - y0 + 1) as f64 * 0.5 - radius;
+        let zone = radius as i32 + 2;
+        let last_x = x1.min(self.width as i32 - 1);
+        let last_y = y1.min(self.height as i32 - 1);
+        for y in y0.max(0)..=last_y {
+            let qy = (y as f64 + 0.5 - cy).abs() - hy;
+            // Left corner zone: [x0, x0 + zone); right: [x1 - zone + 1, x1].
+            let l1 = (x0 + zone).min(x1 + 1);
+            let r0 = (x1 - zone + 1).max(x0);
+            if l1 < r0 {
+                let sx0 = l1.max(0).min(self.width as i32) as u32;
+                let sx1 = r0.min(last_x + 1).max(0) as u32;
+                if sx1 > sx0 {
+                    middle(y as u32, qy - radius, sx0, sx1);
+                }
+                let el1 = l1.min(last_x + 1);
+                for x in x0.max(0)..el1 {
+                    edge(x, y, self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius));
+                }
+                for x in r0.max(0)..=last_x {
+                    edge(x, y, self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius));
+                }
+            } else {
+                for x in x0.max(0)..=last_x {
+                    edge(x, y, self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius));
+                }
+            }
+        }
     }
 
     /// Rounded rectangle, filled.
     pub fn rounded_rect(&self, x0: i32, y0: i32, x1: i32, y1: i32, radius: f64, rgb: u32) {
-        for y in y0.max(0)..=y1.min(self.height as i32 - 1) {
-            for x in x0.max(0)..=x1.min(self.width as i32 - 1) {
-                let sdf = self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius);
+        self.rounded_rect_rows(
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+            |y, sdf, sx0, sx1| {
+                let coverage = (0.5 - sdf).clamp(0.0, 1.0);
+                self.row_blend(y, sx0, sx1, rgb, (coverage * 255.0) as u32);
+            },
+            |x, y, sdf| {
                 let coverage = 0.5 - sdf;
-                if coverage <= 0.0 {
-                    continue;
+                if coverage > 0.0 {
+                    self.blend(x as u32, y as u32, rgb, (coverage.min(1.0) * 255.0) as u32);
                 }
-                self.blend(x as u32, y as u32, rgb, (coverage.min(1.0) * 255.0) as u32);
-            }
-        }
+            },
+        );
     }
 
     /// Rounded rectangle outline of `width` pixels, following the same edge.
@@ -523,18 +654,26 @@ impl Surface {
         width: f64,
         rgb: u32,
     ) {
-        for y in y0.max(0)..=y1.min(self.height as i32 - 1) {
-            for x in x0.max(0)..=x1.min(self.width as i32 - 1) {
-                let outer = self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius);
-                let inner = self.rounded_rect_sdf(x, y, x0, y0, x1, y1, radius) + width;
-                let coverage = (0.5 - outer).clamp(0.0, 1.0)
-                    - (0.5 - inner).clamp(0.0, 1.0);
-                if coverage <= 0.0 {
-                    continue;
+        let stroke = |sdf: f64| -> f64 {
+            (0.5 - sdf).clamp(0.0, 1.0) - (0.5 - (sdf + width)).clamp(0.0, 1.0)
+        };
+        self.rounded_rect_rows(
+            x0,
+            y0,
+            x1,
+            y1,
+            radius,
+            |y, sdf, sx0, sx1| {
+                let coverage = stroke(sdf);
+                self.row_blend(y, sx0, sx1, rgb, (coverage * 255.0) as u32);
+            },
+            |x, y, sdf| {
+                let coverage = stroke(sdf);
+                if coverage > 0.0 {
+                    self.blend(x as u32, y as u32, rgb, (coverage.min(1.0) * 255.0) as u32);
                 }
-                self.blend(x as u32, y as u32, rgb, (coverage.min(1.0) * 255.0) as u32);
-            }
-        }
+            },
+        );
     }
 
     /// Draw a string with its ink starting at `x_ink` and its baseline at
@@ -667,7 +806,27 @@ pub fn wrap360(v: f64) -> f64 {
     r
 }
 
-/// Square root by Newton iteration.
+/// Square root of a non-negative number.
+///
+/// On x86-64 this is the hardware's own `sqrtsd` — one instruction, instead of
+/// sixteen Newton steps each costing a division, which under TCG's software
+/// floating point was the dominant cost of every anti-aliased edge.
+#[cfg(target_arch = "x86_64")]
+pub fn approx_sqrt(v: f64) -> f64 {
+    if v <= 0.0 {
+        return 0.0;
+    }
+    // SAFETY: SSE2 is part of the x86-64 baseline; `sqrtsd` is always present.
+    unsafe {
+        core::arch::x86_64::_mm_cvtsd_f64(core::arch::x86_64::_mm_sqrt_sd(
+            core::arch::x86_64::_mm_set_sd(v),
+            core::arch::x86_64::_mm_set_sd(v),
+        ))
+    }
+}
+
+/// Square root by Newton iteration, for targets without `sqrtsd`.
+#[cfg(not(target_arch = "x86_64"))]
 pub fn approx_sqrt(v: f64) -> f64 {
     if v <= 0.0 {
         return 0.0;

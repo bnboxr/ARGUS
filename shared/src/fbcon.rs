@@ -448,6 +448,7 @@ fn glyph(byte: u8) -> &'static [u8; GLYPH_HEIGHT] {
 /// `write!` on this never fails for short input; when the buffer is full the
 /// extra bytes are dropped, which is why the capacity is generous relative to
 /// what the console prints.
+#[derive(Clone, Copy)]
 pub struct Line {
     buf: [u8; 96],
     len: usize,
