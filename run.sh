@@ -54,6 +54,9 @@
 #   ARGUS_DIST     directory holding argus-disk.img (default ./dist). Used by
 #                  the negative tests so they never touch the real image.
 #   ARGUS_LOG      where to write the serial log (default artifacts/boot.log)
+#   ARGUS_KEYREV   a file to place on the ESP as \ARGUS\KEYREV.MF before QEMU
+#                  starts, or `none` to remove it. Unset leaves the image as is.
+#                  `build.sh` writes the test list to dist/KEYREV.TEST.MF.
 
 set -uo pipefail
 
@@ -103,6 +106,26 @@ say "image:    $IMG  (mtime $(date -u -r "$IMG" +%Y-%m-%dT%H:%M:%SZ), built, not
 if [ -f "$DIST/ARGUS.MF" ]; then
     say "manifest: $DIST/ARGUS.MF  ($(stat -c%s "$DIST/ARGUS.MF") bytes, signed on the host)"
 fi
+# Key revocation list on the ESP (spec/boot-key-revocation-v1.md §12 item 7).
+# `build.sh` generates dist/KEYREV.TEST.MF and does NOT put it on the ESP: an
+# image with no list is the normal boot and K01's subject. This is the way to
+# place it (or take it off) between two runs, against the image on disk:
+#   ARGUS_KEYREV=<file>   copy <file> onto the ESP as \ARGUS\KEYREV.MF
+#   ARGUS_KEYREV=none     delete \ARGUS\KEYREV.MF from the ESP
+#   unset                 leave the image exactly as it is
+if [ -n "${ARGUS_KEYREV:-}" ]; then
+    command -v mcopy >/dev/null 2>&1 || die "mcopy not found (mtools); needed for ARGUS_KEYREV"
+    if [ "$ARGUS_KEYREV" = "none" ]; then
+        MTOOLS_SKIP_CHECK=1 mdel -i "$IMG@@1M" ::/ARGUS/KEYREV.MF 2>/dev/null || true
+        say "keyrev:   removed \\ARGUS\\KEYREV.MF from $IMG"
+    else
+        [ -f "$ARGUS_KEYREV" ] || die "ARGUS_KEYREV=$ARGUS_KEYREV does not exist"
+        MTOOLS_SKIP_CHECK=1 mcopy -o -i "$IMG@@1M" "$ARGUS_KEYREV" ::/ARGUS/KEYREV.MF \
+            || die "could not place $ARGUS_KEYREV on the ESP"
+        say "keyrev:   placed $ARGUS_KEYREV on $IMG as \\ARGUS\\KEYREV.MF"
+    fi
+fi
+
 say "drive:    if=$DRIVE_IF"
 say "log:      $LOG"
 say "timeout:  ${BOOT_TIMEOUT}s"

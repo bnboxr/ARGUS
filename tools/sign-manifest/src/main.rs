@@ -27,6 +27,8 @@
 use std::process::ExitCode;
 
 use argus_security::floor::{encode_floor_file, FloorRecord};
+use argus_security::keyrev::{self, Entry, RevocationList, RevocationSet, Status};
+use argus_security::keys::{self, Keyring};
 use argus_security::manifest::{Manifest, SIG_ALG_RSA2048_PKCS1_SHA256, SIG_LEN, SIZE, SLOT_A, SLOT_B};
 use argus_security::rsa::{sign_pkcs1v15_sha256, verify_pkcs1v15_sha256, PublicKey};
 use argus_security::sha256;
@@ -248,6 +250,9 @@ fn parse_slot(s: &str) -> Result<u8, String> {
 
 struct Args {
     command: String,
+    /// The second word for a two-word command (`keyrev sign`, `keyrev print`,
+    /// `keyrev verify`); `None` for every single-word command.
+    sub: Option<String>,
     flags: Vec<(String, String)>,
 }
 
@@ -255,6 +260,7 @@ impl Args {
     fn parse() -> Result<Args, String> {
         let mut it = std::env::args().skip(1).peekable();
         let command = it.next().unwrap_or_else(|| "sign".to_string());
+        let mut sub = None;
         let mut flags = Vec::new();
         while let Some(arg) = it.next() {
             if let Some(name) = arg.strip_prefix("--") {
@@ -274,11 +280,23 @@ impl Args {
                     }
                 };
                 flags.push((name, value));
+            } else if command == "keyrev" && sub.is_none() {
+                sub = Some(arg);
             } else {
                 return Err(format!("unexpected argument {:?}", arg));
             }
         }
-        Ok(Args { command, flags })
+        Ok(Args { command, sub, flags })
+    }
+
+    /// Every occurrence of a repeatable flag, in order (`--revoke`,
+    /// `--trust`).
+    fn all(&self, name: &str) -> Vec<&str> {
+        self.flags
+            .iter()
+            .filter(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+            .collect()
     }
 
     /// The *last* occurrence wins, as it does for every other CLI.
@@ -334,9 +352,15 @@ sign-manifest — ARGUS.MF producer and checker
           [--floor N] [--loader-version N] --key KEY.pem|--pubkey PUB.der
 
   print   --manifest M
-  pubkey  --key KEY.pem [--rust] [--key-id]
+  pubkey  --key KEY.pem [--rust [--symbol NAME]] [--key-id]
   floor   --floor N [--seq N] --out FLOOR
   floor-read --file FLOOR
+
+  keyrev sign   --key KEY.pem --signer-role K1|K3 [--rev-seq N]
+                [--issued-counter N] [--revoke ROLE:KEYID:VERSION[:REPL]]...
+                --out KEYREV.MF
+  keyrev print  --file KEYREV.MF
+  keyrev verify --file KEYREV.MF --trust KEY.pem:ROLE... [--floor N]
 ";
 
 fn main() -> ExitCode {
@@ -358,6 +382,7 @@ fn run() -> Result<(), String> {
         "pubkey" => cmd_pubkey(&args),
         "floor" => cmd_floor(&args),
         "floor-read" => cmd_floor_read(&args),
+        "keyrev" => cmd_keyrev(&args),
         "help" | "--help" | "-h" => {
             print!("{}", USAGE);
             Ok(())
@@ -574,16 +599,17 @@ fn cmd_pubkey(args: &Args) -> Result<(), String> {
     if args.has("rust") {
         // Emitted once into bootloader/src/test_key.rs and committed; the
         // loader embeds a literal so the binary does not depend on files at
-        // build time. `tests/crypto-kat.sh` checks the two still agree.
+        // build time. `tests/crypto-kat.sh` checks the three still agree.
+        let sym = args.get("symbol").unwrap_or("TEST_MANIFEST");
         println!("//! TEST KEY — NOT A TRUST ROOT. See keys/test/README.md.");
-        println!("pub const TEST_MANIFEST_PUBKEY_N: [u8; 256] = [");
+        println!("pub const {}_PUBKEY_N: [u8; 256] = [", sym);
         for chunk in pk.n.chunks(16) {
             let line: Vec<String> = chunk.iter().map(|b| format!("0x{:02x}", b)).collect();
             println!("    {},", line.join(", "));
         }
         println!("];");
-        println!("pub const TEST_MANIFEST_PUBKEY_E: u32 = {};", pk.e);
-        println!("pub const TEST_MANIFEST_KEY_ID: [u8; 16] = [");
+        println!("pub const {}_PUBKEY_E: u32 = {};", sym, pk.e);
+        println!("pub const {}_KEY_ID: [u8; 16] = [", sym);
         let id = pk.key_id();
         for chunk in id.chunks(16) {
             let line: Vec<String> = chunk.iter().map(|b| format!("0x{:02x}", b)).collect();
@@ -626,5 +652,331 @@ fn cmd_floor(args: &Args) -> Result<(), String> {
     let out = args.need("out")?;
     std::fs::write(out, encode_floor_file(&rec)).map_err(|e| format!("{}: {}", out, e))?;
     println!("floor file: {} seq={} floor={}", out, rec.seq, rec.floor);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// keyrev — \ARGUS\KEYREV.MF producer and checker
+// (spec/boot-key-revocation-v1.md §4.2, §4.3, §11)
+// ---------------------------------------------------------------------------
+
+fn parse_role(s: &str) -> Result<u8, String> {
+    match s.to_ascii_uppercase().as_str() {
+        "K1" | "1" => Ok(keys::ROLE_K1),
+        "K2" | "2" => Ok(keys::ROLE_K2),
+        "K3" | "3" => Ok(keys::ROLE_K3),
+        "K5" | "4" => Ok(keys::ROLE_K5),
+        other => Err(format!("role must be K1, K2, K3 or K5, got {:?}", other)),
+    }
+}
+
+fn parse_hex16(s: &str) -> Result<[u8; 16], String> {
+    let clean: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if clean.len() != 32 {
+        return Err(format!(
+            "key_id must be 32 hex characters (16 bytes), got {} characters in {:?}",
+            clean.len(),
+            s
+        ));
+    }
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        let hi = clean[i * 2].to_digit(16).ok_or_else(|| format!("not hex: {:?}", s))?;
+        let lo = clean[i * 2 + 1].to_digit(16).ok_or_else(|| format!("not hex: {:?}", s))?;
+        out[i] = ((hi << 4) | lo) as u8;
+    }
+    Ok(out)
+}
+
+fn keyrev_copy(bytes: &[u8], which: usize) -> &[u8] {
+    let start = which * keyrev::COPY_SIZE;
+    if bytes.len() <= start {
+        return &[];
+    }
+    let end = (start + keyrev::COPY_SIZE).min(bytes.len());
+    &bytes[start..end]
+}
+
+/// A public key from a private PEM, a PKCS#1 public PEM, or a DER
+/// `RSAPublicKey` file.
+fn load_any_public(path: &str) -> Result<PublicKey, String> {
+    let data = read(path)?;
+    if data.starts_with(b"-----BEGIN") {
+        let text = String::from_utf8(data).map_err(|_| format!("{} is not UTF-8", path))?;
+        if text.contains("PRIVATE KEY") {
+            return public_key_from_private(&parse_private_key(&text).map_err(|e| format!("{}: {}", path, e))?);
+        }
+        let der = pem_to_der(&text).map_err(|e| format!("{}: {}", path, e))?;
+        return parse_public_key_der(&der).map_err(|e| format!("{}: {}", path, e));
+    }
+    parse_public_key_der(&data).map_err(|e| format!("{}: {}", path, e))
+}
+
+fn cmd_keyrev(args: &Args) -> Result<(), String> {
+    match args.sub.as_deref() {
+        Some("sign") => cmd_keyrev_sign(args),
+        Some("print") => cmd_keyrev_print(args),
+        Some("verify") => cmd_keyrev_verify(args),
+        None => Err("keyrev needs a subcommand: sign, print or verify".into()),
+        Some(other) => Err(format!("unknown keyrev subcommand {:?} (expected sign, print or verify)", other)),
+    }
+}
+
+/// `keyrev sign` — the tool must never be able to emit a file the loader calls
+/// invalid (spec §12 item 6). Every refusal of §3/§4.3 that can be checked
+/// before signing is checked here, and after signing the result goes through
+/// the loader's own `keyrev::verify` with a keyring holding only the signer.
+fn cmd_keyrev_sign(args: &Args) -> Result<(), String> {
+    let key = load_private_key(args, "key")?;
+    let pubkey = public_key_from_private(&key)?;
+    let signer_id = pubkey.key_id();
+
+    let signer_role = parse_role(args.need("signer-role")?)?;
+    if signer_role != keys::ROLE_K1 && signer_role != keys::ROLE_K3 {
+        return Err(format!(
+            "refused: a {} signer may never sign a revocation list (spec §3: K5 signs nothing, K2 is reserved in v1)",
+            keys::role_name(signer_role)
+        ));
+    }
+
+    let revokes = args.all("revoke");
+    if revokes.len() > keyrev::MAX_ENTRIES {
+        return Err(format!(
+            "refused: {} entries, the format holds at most {} (entry_count > 8 is invalid)",
+            revokes.len(),
+            keyrev::MAX_ENTRIES
+        ));
+    }
+
+    let mut list = RevocationList::blank();
+    list.rev_seq = args.u64_of("rev-seq", 1)?;
+    list.issued_counter = args.u64_of("issued-counter", 1)?;
+    list.signer_role = signer_role;
+    list.signer_key_id = signer_id;
+
+    for (i, spec) in revokes.iter().enumerate() {
+        let parts: Vec<&str> = spec.split(':').collect();
+        if parts.len() != 3 && parts.len() != 4 {
+            return Err(format!(
+                "--revoke expects ROLE:KEYID:VERSION[:REPLACEMENT], got {:?}",
+                spec
+            ));
+        }
+        let role = parse_role(parts[0])?;
+        if role == keys::ROLE_K1 || role == keys::ROLE_K2 {
+            return Err(format!(
+                "refused: role {} ({}) cannot be a revocation target in v1 (spec §3)",
+                role,
+                keys::role_name(role)
+            ));
+        }
+        let key_id = parse_hex16(parts[1])?;
+        if key_id == signer_id {
+            return Err("refused: self-revocation — an entry names its own signer (spec §4.3 rule 4)".into());
+        }
+        for j in 0..i {
+            if list.entries[j].key_id == key_id {
+                return Err(format!(
+                    "refused: duplicate key_id {} in entry {} and entry {}",
+                    parts[1], j, i
+                ));
+            }
+        }
+        let effective = parts[2]
+            .parse::<u64>()
+            .map_err(|_| format!("--revoke version must be a number, got {:?}", parts[2]))?;
+        let replacement = if parts.len() == 4 {
+            parse_hex16(parts[3])?
+        } else {
+            [0u8; 16]
+        };
+        if replacement == key_id {
+            return Err("refused: replacement_key_id equals key_id (spec §4.3 rule 4)".into());
+        }
+        list.entries[i] = Entry {
+            role,
+            action: keyrev::ACTION_REVOKE,
+            key_id,
+            effective_security_version: effective,
+            replacement_key_id: replacement,
+        };
+        list.entry_count = (i + 1) as u8;
+    }
+
+    let d: [u8; 256] = to_fixed::<256>(&key.d, "private exponent")?;
+    keyrev::seal(&mut list, &d, &pubkey);
+    let encoded = list.encode();
+
+    // The loader's own verifier, with a keyring holding only the signer in the
+    // declared role. A file that fails here could not pass the loader.
+    let ring = Keyring::empty().add(signer_role, pubkey);
+    if let Err(e) = keyrev::verify(&encoded, &ring) {
+        return Err(format!(
+            "refused: the list would not verify (code={} detail=\"{}\")",
+            e.code(),
+            e.detail()
+        ));
+    }
+
+    let out = args.need("out")?;
+    std::fs::write(out, keyrev::encode_file(&encoded)).map_err(|e| format!("{}: {}", out, e))?;
+    println!(
+        "signed: {} rev_seq={} issued_counter={} entry_count={} signer_role={} signer_key_id={}",
+        out,
+        list.rev_seq,
+        list.issued_counter,
+        list.entry_count,
+        keys::role_name(list.signer_role),
+        hex(&list.signer_key_id)
+    );
+    for i in 0..list.entry_count as usize {
+        let e = &list.entries[i];
+        println!(
+            "  entry {} role={} key_id={} effective={} replacement={}",
+            i,
+            keys::role_name(e.role),
+            hex(&e.key_id),
+            e.effective_security_version,
+            if e.replacement_key_id == [0u8; 16] {
+                "-".to_string()
+            } else {
+                hex(&e.replacement_key_id)
+            }
+        );
+    }
+    println!("  payload_digest={}", hex(&list.payload_digest));
+    println!("  signature={}", hex(&list.signature[..16]));
+    Ok(())
+}
+
+fn cmd_keyrev_print(args: &Args) -> Result<(), String> {
+    let bytes = read(args.need("file")?)?;
+    println!("file_bytes       {}", bytes.len());
+    println!("copy_size        {}", keyrev::COPY_SIZE);
+
+    let mut printed = false;
+    for which in 0..2 {
+        let name = if which == 0 { "A" } else { "B" };
+        match RevocationList::decode(keyrev_copy(&bytes, which)) {
+            Ok(m) => {
+                println!(
+                    "copy {}           valid rev_seq={} entries={} signer_role={}",
+                    name,
+                    m.rev_seq,
+                    m.entry_count,
+                    keys::role_name(m.signer_role)
+                );
+                if !printed {
+                    println!("magic            ARGUSKR\\0");
+                    println!("fmt_version      {}", m.fmt_version);
+                    println!("flags            0x{:08x}", m.flags);
+                    println!("rev_seq          {}", m.rev_seq);
+                    println!("issued_counter   {}", m.issued_counter);
+                    println!("entry_count      {}", m.entry_count);
+                    println!("signer_role      {} ({})", keys::role_name(m.signer_role), m.signer_role);
+                    println!("signer_key_id    {}", hex(&m.signer_key_id));
+                    for i in 0..m.entry_count as usize {
+                        let e = &m.entries[i];
+                        println!(
+                            "entry[{}]         role={} action={} key_id={} effective={} replacement={}",
+                            i,
+                            keys::role_name(e.role),
+                            e.action,
+                            hex(&e.key_id),
+                            e.effective_security_version,
+                            hex(&e.replacement_key_id)
+                        );
+                    }
+                    println!("payload_digest   {}", hex(&m.payload_digest));
+                    println!("sig_alg          {}", m.sig_alg);
+                    println!("sig_len          {}", m.sig_len);
+                    println!("signature        {}", hex(&m.signature));
+                    printed = true;
+                }
+            }
+            Err(e) => println!(
+                "copy {}           invalid code={} detail=\"{}\"",
+                name,
+                e.code(),
+                e.detail()
+            ),
+        }
+    }
+    if !printed {
+        return Err("REFUSED: neither copy decodes; see the copy lines above".into());
+    }
+    Ok(())
+}
+
+fn cmd_keyrev_verify(args: &Args) -> Result<(), String> {
+    let bytes = read(args.need("file")?)?;
+    let mut ring = Keyring::empty();
+    for t in args.all("trust") {
+        let (path, role_s) = t
+            .rsplit_once(':')
+            .ok_or_else(|| format!("--trust expects KEY.pem:ROLE, got {:?}", t))?;
+        let role = parse_role(role_s)?;
+        let pk = load_any_public(path)?;
+        ring = ring.add(role, pk);
+    }
+    if ring.is_empty() {
+        return Err("at least one --trust KEY.pem:ROLE is required".into());
+    }
+
+    let a = keyrev::verify(keyrev_copy(&bytes, 0), &ring);
+    let b = keyrev::verify(keyrev_copy(&bytes, 1), &ring);
+    let (copy, list) = match (&a, &b) {
+        (Ok(ma), Ok(mb)) => {
+            if ma.rev_seq >= mb.rev_seq {
+                ("A", *ma)
+            } else {
+                ("B", *mb)
+            }
+        }
+        (Ok(ma), Err(_)) => ("A", *ma),
+        (Err(_), Ok(mb)) => ("B", *mb),
+        (Err(ea), Err(eb)) => {
+            return Err(format!(
+                "REFUSED code={} detail=\"{}\" copy=A code={} detail=\"{}\" copy=B — both copies invalid",
+                ea.code(),
+                ea.detail(),
+                eb.code(),
+                eb.detail()
+            ));
+        }
+    };
+
+    println!(
+        "VERIFIED copy={} rev_seq={} issued_counter={} entries={} signer_role={} signer_key_id={}",
+        copy,
+        list.rev_seq,
+        list.issued_counter,
+        list.entry_count,
+        keys::role_name(list.signer_role),
+        hex(&list.signer_key_id)
+    );
+    let floor = match args.get("floor") {
+        Some(f) => Some(f.parse::<u64>().map_err(|_| format!("--floor expects a number, got {:?}", f))?),
+        None => None,
+    };
+    let set = RevocationSet::from_list(&list);
+    for e in set.entries() {
+        let state = match floor {
+            None => "-".to_string(),
+            Some(f) => match set.lookup(&e.key_id, f) {
+                Status::Active { .. } => "active".to_string(),
+                Status::Pending { .. } => "pending".to_string(),
+                Status::Absent => "absent".to_string(),
+            },
+        };
+        println!(
+            "  entry role={} key_id={} effective={} floor={} state={}",
+            keys::role_name(e.role),
+            hex(&e.key_id),
+            e.effective_security_version,
+            floor.map(|f| f.to_string()).unwrap_or_else(|| "-".to_string()),
+            state
+        );
+    }
     Ok(())
 }

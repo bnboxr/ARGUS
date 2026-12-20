@@ -35,6 +35,8 @@ pub mod bigint;
 pub mod confirm;
 pub mod crc32;
 pub mod floor;
+pub mod keyrev;
+pub mod keys;
 pub mod manifest;
 pub mod rsa;
 pub mod sha256;

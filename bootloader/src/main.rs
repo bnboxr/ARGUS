@@ -459,6 +459,13 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
     };
     on_screen!("volume found", "ESP mounted, reading \\ARGUS\\AB.META");
 
+    // ---- stage: key revocation list ---------------------------------------
+    // Read before the metadata and the slot loop, because the list applies to
+    // every path out of here — a slot, and the recovery path. Fail-open by
+    // design (`spec/boot-key-revocation-v1.md` §4.4): absent or invalid means
+    // no revocations, and `read_keyrev` says which. The loader never writes it.
+    let revocations = security::read_keyrev(bs, volume, &mut ser);
+
     // ---- stage: A/B metadata ---------------------------------------------
     // Which slot this boot runs, and what has to be committed before handoff,
     // both come from here. No kernel byte is read until the metadata has passed
@@ -547,6 +554,17 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
                 "[ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code={}",
                 e.code()
             );
+            // The recovery path is subject to the same revocation list as a
+            // slot (§6): an active K5 entry makes recovery unavailable here,
+            // and the K1 authorisation stays the only way out.
+            let recovery_floor = security::floor_for_recovery(bs, volume, &mut ser);
+            if let Err(r) = security::enforce_recovery_key(&revocations, recovery_floor, &mut ser) {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=handoff result=REFUSED reason=recovery_key_revoked code={}",
+                    r.code
+                );
+            }
             let _ = writeln!(
                 ser,
                 "[ARGUS-LOADER] stage=handoff result=REFUSED reason=metadata_refused code={}",
@@ -728,6 +746,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
             regions,
             (li.image_base as u64, li.image_size),
             pending_floor,
+            &revocations,
             &mut reserved,
             &mut ser,
         ) {
@@ -2732,6 +2751,7 @@ fn verify_and_load(
     regions: &[MemoryRegion],
     loader_range: (u64, u64),
     pending_floor: u64,
+    revocations: &argus_security::keyrev::RevocationSet,
     reserved: &mut Reservations,
     ser: &mut Serial,
 ) -> Result<Loaded, &'static str> {
@@ -2744,6 +2764,13 @@ fn verify_and_load(
         Ok(s) => s,
         Err(r) => return Err(r.code),
     };
+
+    // Between the floor check and the kernel read (§6): a manifest signed with
+    // a key revoked at this floor is refused before a byte of the kernel is
+    // read. No partial application: an invalid list never reaches here.
+    if let Err(r) = security::enforce_keyrev(&manifest, "slot", &boot_state, revocations, ser) {
+        return Err(r.code);
+    }
 
     if let Err(r) = security::verify_config(bs, volume, &manifest, ser) {
         return Err(r.code);

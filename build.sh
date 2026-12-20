@@ -510,6 +510,37 @@ cp "$ESP/ARGUS/FLOOR" "$DIST/FLOOR"
 # No CONFIRM file: the first boot creates it, which is what makes the floor rise
 # on the boot after that.
 
+# --- key revocation list (test artifact) ------------------------------------
+#
+# spec/boot-key-revocation-v1.md §12 item 7: the build generates a signed test
+# list and run.sh has a way to place it on the ESP (or not) between runs. The
+# list is NOT written onto the ESP by the build: its absence is what K01
+# asserts. It revokes the K5 TEST key from effective security_version 99, so it
+# is inert at any floor the image ever reaches, and it is signed by the K3 test
+# key (K3 → K5 is the one revocation path the reference configuration has).
+say "generating the test key revocation list (dist/KEYREV.TEST.MF, inert)"
+K5_TEST_KEY_ID="$("$SIGNER" pubkey --key "$ROOT/keys/test/k5-key.pem" --key-id)"
+"$SIGNER" keyrev sign \
+    --key "$ROOT/keys/test/manifest-key.pem" --signer-role K3 \
+    --rev-seq 1 --issued-counter 1 \
+    --revoke "K5:${K5_TEST_KEY_ID}:99" \
+    --out "$DIST/KEYREV.TEST.MF"
+
+# --- verify the key revocation list against the test keyring ---------------
+# The same `keyrev::verify` the loader runs, through the host tool, with the
+# same three compiled TEST keys. A test list the loader would reject must fail
+# the build here, not the boot later.
+K1_TEST_KEY_ID="$("$SIGNER" pubkey --key "$ROOT/keys/test/k1-key.pem" --key-id)"
+K3_TEST_KEY_ID="$("$SIGNER" pubkey --key "$ROOT/keys/test/manifest-key.pem" --key-id)"
+say "cross-checking the test key revocation list on the host"
+"$SIGNER" keyrev verify \
+    --file "$DIST/KEYREV.TEST.MF" \
+    --trust "$ROOT/keys/test/k1-key.pem:K1" \
+    --trust "$ROOT/keys/test/manifest-key.pem:K3" \
+    --trust "$ROOT/keys/test/k5-key.pem:K5" \
+    --floor 1 \
+    | sed 's/^/  /'
+
 # --- verify the manifest against what it signs ------------------------------
 say "cross-checking the signed manifests on the host"
 for SLOT in A B; do
