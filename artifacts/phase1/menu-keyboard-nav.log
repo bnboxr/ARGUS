@@ -1,8 +1,7 @@
 [ARGUS-LOADER] stage=bootmenu event=default path=\ARGUS\BOOTMENU.CFG reason=not_found theme=ember source=default
 [ARGUS-LOADER] stage=bootmenu event=painted path=\ARGUS\BOOTMENU.CFG canvas=1920x1080 atlas=host-generated theme=ember source=default entries=2 selected=0 countdown_ms=2000
 [ARGUS-LOADER] stage=bootmenu event=countdown secs=2 remaining_ms=2000
-[ARGUS-LOADER] stage=bootmenu event=countdown secs=1 remaining_ms=1000
-[ARGUS-LOADER] stage=bootmenu event=key key=down scan=0x02 unicode=0x0000 action=select previous=0 selected=1 countdown=stopped remaining_ms=1000
-[ARGUS-LOADER] stage=bootmenu event=key key=enter scan=0x00 unicode=0x000d action=activate selected=1 entry=log-console countdown=stopped remaining_ms=1000
+[ARGUS-LOADER] stage=bootmenu event=key key=down scan=0x02 unicode=0x0000 action=select previous=0 selected=1 countdown=stopped remaining_ms=1750
+[ARGUS-LOADER] stage=bootmenu event=key key=enter scan=0x00 unicode=0x000d action=activate selected=1 entry=log-console countdown=stopped remaining_ms=1750
 [ARGUS-LOADER] stage=bootmenu event=entry name=log-console via=key selected=1
-[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5941000 abi=sysv-x86_64 arg0=rdi checksum=0x1fc1a6fa
+[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5789000 abi=sysv-x86_64 arg0=rdi checksum=0x224e7555

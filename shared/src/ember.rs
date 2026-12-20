@@ -86,6 +86,79 @@ const CANVAS_PIXELS: usize = REF_W as usize * REF_H as usize;
 /// (`Surface::buffered` falls back), so nothing here limits the resolution.
 static mut CANVAS: [u32; CANVAS_PIXELS] = [0; CANVAS_PIXELS];
 
+/// What the desktop and the frame's halo look like behind the live menu box,
+/// as [`paint`] left them.
+///
+/// Nothing else the screen draws reaches into the menu box: the header band,
+/// the rules and the footer all sit outside it, and the rows and status lines
+/// are redrawn on every [`update`]. So the background under the box is the same
+/// every time and does not have to be recomputed per key — under TCG that
+/// per-pixel halo evaluation was 85% of an [`update`].
+const BG_CACHE_W: usize = 1024;
+const BG_CACHE_H: usize = 448;
+static mut BG_CACHE: [u32; BG_CACHE_W * BG_CACHE_H] = [0; BG_CACHE_W * BG_CACHE_H];
+/// The canvas geometry the cache holds: `(width, x0, y0, x1, y1)`.
+static mut BG_CACHED: Option<(u32, u32, u32, u32, u32)> = None;
+
+/// The composed canvas, as paint and update both see it.
+///
+/// # Safety
+/// One screen at a time on one thread, as for `CANVAS` itself.
+unsafe fn canvas_slice() -> &'static mut [u32] {
+    core::slice::from_raw_parts_mut(core::ptr::addr_of_mut!(CANVAS) as *mut u32, CANVAS_PIXELS)
+}
+
+/// Save the pixels under the live menu box from the composed canvas.
+fn remember_background(g: &Geo, surface: &Surface) {
+    let (x0, y0, x1, y1) = live_rect(g, surface);
+    // SAFETY: one screen at a time on one thread, as for `CANVAS`.
+    unsafe {
+        BG_CACHED = None;
+        let w = (x1 - x0) as usize;
+        let h = (y1 - y0) as usize;
+        if !surface.is_buffered() || w == 0 || h == 0 || w > BG_CACHE_W || h > BG_CACHE_H {
+            return;
+        }
+        let canvas = canvas_slice();
+        let stride = surface.width as usize;
+        let cache = core::slice::from_raw_parts_mut(
+            core::ptr::addr_of_mut!(BG_CACHE) as *mut u32,
+            BG_CACHE_W * BG_CACHE_H,
+        );
+        for row in 0..h {
+            let src = &canvas[(y0 as usize + row) * stride + x0 as usize..][..w];
+            cache[row * BG_CACHE_W..][..w].copy_from_slice(src);
+        }
+        BG_CACHED = Some((surface.width, x0, y0, x1, y1));
+    }
+}
+
+/// Put the saved background back under the live menu box. False when this
+/// canvas has no saved background, in which case the caller recomputes it.
+fn restore_cached_background(surface: &Surface, rect: (u32, u32, u32, u32)) -> bool {
+    let (x0, y0, x1, y1) = rect;
+    // SAFETY: as in `remember_background`.
+    unsafe {
+        if !surface.is_buffered() || BG_CACHED != Some((surface.width, x0, y0, x1, y1)) {
+            return false;
+        }
+        let canvas = canvas_slice();
+        let w = (x1 - x0) as usize;
+        let h = (y1 - y0) as usize;
+        let stride = surface.width as usize;
+        let cache = core::slice::from_raw_parts(
+            core::ptr::addr_of!(BG_CACHE) as *const u32,
+            BG_CACHE_W * BG_CACHE_H,
+        );
+        for row in 0..h {
+            let src = &cache[row * BG_CACHE_W..][..w];
+            let dst = &mut canvas[(y0 as usize + row) * stride + x0 as usize..][..w];
+            dst.copy_from_slice(src);
+        }
+    }
+    true
+}
+
 // ---- colour tokens ---------------------------------------------------------
 /// The desktop behind everything: `#080808` measured on the reference capture,
 /// not the darker `desktop-color` theme.txt asks for (the capture wins).
@@ -513,6 +586,14 @@ fn segment(surface: &Surface, x0: f64, y0: f64, x1: f64, y1: f64, half: f64, rgb
 ///
 /// The `A` is concave (its counter is part of the outline) and the slashes are
 /// skewed bars, so this is a general even-odd fill rather than a triangle one.
+///
+/// Each of the four sub-rows of a pixel row is crossed against the edges once;
+/// the sorted crossings bound the spans where samples are inside, and the
+/// samples in each column of a span are counted from those bounds. Testing all
+/// 16 samples against every edge instead was the dominant cost of a key's
+/// repaint under TCG, where one floating-point instruction costs over a
+/// hundred cycles. The pixels are the same: a sample is inside exactly when
+/// the even-odd rule says so.
 fn polygon(surface: &Surface, points: &[(f64, f64)], rgb: u32) {
     let mut minx = f64::MAX;
     let mut maxx = f64::MIN;
@@ -536,6 +617,92 @@ fn polygon(surface: &Surface, points: &[(f64, f64)], rgb: u32) {
     let x1 = ceil_i(maxx);
     let y0 = floor_i(miny);
     let y1 = ceil_i(maxy);
+    const N: i32 = 4;
+    let step = 1.0 / N as f64;
+    // The scanline walk keeps one count per column of the bounding box and one
+    // crossing per edge; shapes wider than that (none on this screen) take the
+    // per-sample path instead.
+    const CHUNK: usize = 128;
+    if points.len() > 32 || (x1 - x0 + 1) as usize > CHUNK {
+        polygon_samples(surface, points, rgb, x0, y0, x1, y1);
+        return;
+    }
+    let width = (x1 - x0 + 1) as usize;
+    let mut cov = [0u16; CHUNK];
+    let mut cross = [0.0f64; 32];
+    let n_edges = points.len();
+    for y in y0..=y1 {
+        for c in cov[..width].iter_mut() {
+            *c = 0;
+        }
+        for sy in 0..N {
+            let py = y as f64 + (sy as f64 + 0.5) * step;
+            let mut n = 0usize;
+            let mut j = n_edges - 1;
+            for i in 0..n_edges {
+                let (xi, yi) = points[i];
+                let (xj, yj) = points[j];
+                if (yi > py) != (yj > py) {
+                    cross[n] = xi + (py - yi) / (yj - yi) * (xj - xi);
+                    n += 1;
+                }
+                j = i;
+            }
+            // Insertion sort: n is at most the edge count.
+            for a in 1..n {
+                let v = cross[a];
+                let mut b = a;
+                while b > 0 && cross[b - 1] > v {
+                    cross[b] = cross[b - 1];
+                    b -= 1;
+                }
+                cross[b] = v;
+            }
+            let mut k = 0;
+            while k + 1 < n {
+                let xa = cross[k];
+                let xb = cross[k + 1];
+                k += 2;
+                let c0 = floor_i(xa).max(x0);
+                let c1 = ceil_i(xb).min(x1);
+                for c in c0..=c1 {
+                    let base = c as f64;
+                    if base >= xb || base + 1.0 <= xa {
+                        continue;
+                    }
+                    let mut inside = 0u16;
+                    for sx in 0..N {
+                        let px = base + (sx as f64 + 0.5) * step;
+                        if px >= xa && px < xb {
+                            inside += 1;
+                        }
+                    }
+                    cov[(c - x0) as usize] += inside;
+                }
+            }
+        }
+        for c in 0..width {
+            let inside = cov[c] as u32;
+            if inside == 0 {
+                continue;
+            }
+            let a = (inside * 255) / (N * N) as u32;
+            surface.blend((x0 + c as i32) as u32, y as u32, rgb, a);
+        }
+    }
+}
+
+/// The per-sample fill: every one of the 16 sub-samples is tested against the
+/// whole outline. Kept for outlines the scanline walk does not take.
+fn polygon_samples(
+    surface: &Surface,
+    points: &[(f64, f64)],
+    rgb: u32,
+    x0: i32,
+    x1: i32,
+    y0: i32,
+    y1: i32,
+) {
     const N: i32 = 4;
     let step = 1.0 / N as f64;
     for y in y0..=y1 {
@@ -567,9 +734,13 @@ fn point_in_polygon(px: f64, py: f64, points: &[(f64, f64)]) -> bool {
         let (xi, yi) = points[i];
         let (xj, yj) = points[j];
         if (yi > py) != (yj > py) {
-            let t = (py - yi) / (yj - yi);
-            let x_cross = xi + t * (xj - xi);
-            if px < x_cross {
+            // The crossing is `px < xi + (py - yi)(xj - xi)/(yj - yi)`. Multiply
+            // through by the edge's dy — a division per edge per 4x4 sample was
+            // measurable under TCG — and flip the comparison when dy < 0.
+            let dy = yj - yi;
+            let lhs = (px - xi) * dy;
+            let rhs = (py - yi) * (xj - xi);
+            if if dy > 0.0 { lhs < rhs } else { lhs > rhs } {
                 inside = !inside;
             }
         }
@@ -1177,6 +1348,7 @@ pub fn paint(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
         return Err(Skip::AtlasUnusable);
     };
     background(&g, &surface);
+    remember_background(&g, &surface);
     rules(&g, &surface);
     header(&g, &surface, &atlas);
     rows(&g, &surface, &atlas, state);
@@ -1210,7 +1382,9 @@ pub fn update(fb: FramebufferInfo, state: &MenuState) -> Result<(), Skip> {
         return Err(Skip::AtlasUnusable);
     };
     let (x0, y0, x1, y1) = live_rect(&g, &surface);
-    restore_background(&g, &surface, x0, x1, y0, y1);
+    if !restore_cached_background(&surface, (x0, y0, x1, y1)) {
+        restore_background(&g, &surface, x0, x1, y0, y1);
+    }
     rows(&g, &surface, &atlas, state);
     status(&g, &surface, &atlas, state);
     surface.flush_rect(x0, y0, x1, y1);

@@ -9,9 +9,11 @@
 #
 #   default  no key pressed: the countdown expires, the default entry boots,
 #            the serial log says so, and a screenshot is taken during the hold.
-#   nav      `↓` moves the selection (screenshot: second row selected),
-#            `Enter` activates it: the log-console entry runs and the log names
-#            it; a second screenshot shows the log console it left on screen.
+#   nav      `↓` moves the selection; the capture is polled (screendumps until
+#            the rows region changed, bounded, fail if not) and must differ
+#            from the hold frame in both rows, `Enter` activates the second
+#            entry: the log-console entry runs and the log names it; a second
+#            screenshot shows the log console it left on screen.
 #   stop     any key stops the countdown: after the key the log shows
 #            `event=key ... countdown=stopped`, no timeout line appears while
 #            the remaining time passes, and only `Enter` launches the entry.
@@ -79,21 +81,117 @@ print("%dx%d" % (width, height))
 PY
 }
 
-mon() {
+# mon_cmd <socket> <command> — run one HMP command and wait for the prompt to
+# come back, so a caller can poll without a fixed sleep per command.
+mon_cmd() {
     python3 - "$1" "$2" <<'PY'
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-s.settimeout(15)
+s.settimeout(10)
 s.connect(sys.argv[1])
-time.sleep(0.15)
-try: s.recv(65536)
-except socket.timeout: pass
+def read_prompt(deadline):
+    buf = b""
+    while b"(qemu) " not in buf and time.time() < deadline:
+        try:
+            chunk = s.recv(65536)
+        except socket.timeout:
+            break
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+deadline = time.time() + 10
+read_prompt(deadline)          # the greeting and the first prompt
 s.sendall((sys.argv[2] + "\n").encode())
-time.sleep(0.35)
-try: s.recv(65536)
-except socket.timeout: pass
+read_prompt(deadline)
 s.close()
 PY
+}
+
+# wait_ppm <path> — wait until a screendump file has stopped growing. Prints
+# its byte size; returns 1 if it never appears.
+wait_ppm() {
+    local p="$1" n=0 a b
+    while [ "$n" -lt 250 ]; do
+        if [ -s "$p" ]; then
+            a="$(stat -c %s "$p")"
+            sleep 0.03
+            b="$(stat -c %s "$p")"
+            if [ "$a" = "$b" ] && [ "$a" -gt 1000 ]; then
+                echo "$a"
+                return 0
+            fi
+        fi
+        sleep 0.01
+        n=$((n + 1))
+    done
+    return 1
+}
+
+# ppm_region_diff <a.ppm> <b.ppm> <x0> <y0> <x1> <y1> — number of pixels that
+# differ inside the half-open rectangle; -1 when the captures differ in size.
+ppm_region_diff() {
+    python3 - "$@" <<'PY'
+import sys
+
+def load(path):
+    data = open(path, "rb").read()
+    parts = data.split(b"\n", 3)
+    w, h = (int(v) for v in parts[1].split())
+    pix = parts[3]
+    return w, h, pix, len(pix) // h
+
+a, b = sys.argv[1], sys.argv[2]
+x0, y0, x1, y1 = (int(v) for v in sys.argv[3:7])
+wa, ha, pa, sa = load(a)
+wb, hb, pb, sb = load(b)
+if (wa, ha) != (wb, hb):
+    print(-1)
+    sys.exit(0)
+x0, y0 = max(0, x0), max(0, y0)
+x1, y1 = min(wa, x1), min(ha, y1)
+n = 0
+for y in range(y0, y1):
+    ra = pa[y * sa + x0 * 3:y * sa + x1 * 3]
+    rb = pb[y * sb + x0 * 3:y * sb + x1 * 3]
+    if ra == rb:
+        continue
+    for i in range(0, len(ra), 3):
+        if ra[i:i + 3] != rb[i:i + 3]:
+            n += 1
+print(n)
+PY
+}
+
+# The two menu rows at 1920x1080. The menu box is the theme's left 24%, top
+# 33%, width 52% of the canvas (`ember::Geo`): x 460..1458, y 356..788. The
+# rows are the 42 px items at a 51 px pitch, so row 1 is y 356..398 and row 2
+# is y 407..449.
+ROWS_X0=460 ROWS_X1=1458
+ROWS_Y0=356 ROWS_Y1=450
+ROW1_Y1=399
+ROW2_Y0=407
+
+# poll_rows_change <before.ppm> <out.ppm> <seconds> — keep taking screendumps
+# until the rows region differs from `before`, bounded in wall time. Prints the
+# changed pixel count and returns 0 on a change; 1 when the bound passes with
+# the rows unchanged.
+poll_rows_change() {
+    local before="$1" out="$2" limit="${3:-5}" n deadline
+    deadline=$(( $(date +%s%N) + limit * 1000000000 ))
+    while [ "$(date +%s%N)" -lt "$deadline" ]; do
+        rm -f "$out"
+        mon_cmd "$SOCK" "screendump $out"
+        if wait_ppm "$out" >/dev/null; then
+            n="$(ppm_region_diff "$before" "$out" "$ROWS_X0" "$ROWS_Y0" "$ROWS_X1" "$ROWS_Y1")"
+            if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+                echo "$n"
+                return 0
+            fi
+        fi
+        sleep 0.05
+    done
+    return 1
 }
 
 # wait_for <log> <fixed string> <seconds>
@@ -162,16 +260,15 @@ PY
     grep -aF 'stage=handoff event=jump' "$LOG" >> "$CASE_LOG" 2>/dev/null || true
 }
 
-# screenshot <ppm-name> <png-name>
+# shot <ppm-name> <png-name> [keep] — the third argument keeps the PPM.
 shot() {
-    local ppm="$DIR/$1" png="$OUT/$2"
+    local ppm="$DIR/$1" png="$OUT/$2" keep="${3:-}"
     rm -f "$ppm" "$png"
-    mon "$SOCK" "screendump $ppm"
-    sleep 0.4
-    [ -s "$ppm" ] || { fail "no screendump $1"; return 1; }
+    mon_cmd "$SOCK" "screendump $ppm"
+    wait_ppm "$ppm" >/dev/null || { fail "no screendump $1"; return 1; }
     local size
     size="$(ppm_to_png "$ppm" "$png")" || { fail "could not convert $1"; return 1; }
-    rm -f "$ppm"
+    [ -n "$keep" ] || rm -f "$ppm"
     PINGO="$(python3 - "$png" <<'PY'
 import struct, sys
 d = open(sys.argv[1], "rb").read()
@@ -199,17 +296,53 @@ if grep -qF "event=key" "$CASE_LOG"; then fail "default: a key was logged with n
 # --- case 2: down moves the selection; Enter takes the second entry ---------
 say "case nav: ↓ moves the selection, Enter activates the second entry"
 boot nav
-shot before.ppm "menu-keyboard-hold-1920x1080.png"
-mon "$SOCK" "sendkey down"
+shot before.ppm "menu-keyboard-hold-1920x1080.png" keep
+T0=$(date +%s%N)
+mon_cmd "$SOCK" "sendkey down"
 if wait_for "$LOG" "event=key key=down" 5; then pass "nav: key down logged"; else fail "nav: key down never logged"; fi
 if grep -qF "event=key key=down" "$LOG" && grep -qF "selected=1 countdown=stopped" "$LOG"; then
     pass "nav: down selected=1 and stopped the countdown"
 else
     fail "nav: down did not select the second row with countdown=stopped"
 fi
-sleep 0.4
-shot selected.ppm "menu-keyboard-selected-1920x1080.png"
-mon "$SOCK" "sendkey ret"
+# The repaint is on screen when a screendump shows the rows have changed, so
+# poll for that instead of guessing a delay: the capture can then never be the
+# frame from before the key.
+if changed="$(poll_rows_change "$DIR/before.ppm" "$DIR/selected.ppm" 5)"; then
+    T1=$(date +%s%N)
+    MS=$(( (T1 - T0) / 1000000 ))
+    pass "nav: the rows repainted ($changed px changed, ${MS} ms after the key was sent)"
+else
+    fail "nav: the rows were unchanged in every screendump for 5 s after the key"
+fi
+if [ -f "$DIR/selected.ppm" ]; then
+    n="$(ppm_region_diff "$DIR/before.ppm" "$DIR/selected.ppm" "$ROWS_X0" "$ROWS_Y0" "$ROWS_X1" "$ROWS_Y1")"
+    r1="$(ppm_region_diff "$DIR/before.ppm" "$DIR/selected.ppm" "$ROWS_X0" "$ROWS_Y0" "$ROWS_X1" "$ROW1_Y1")"
+    r2="$(ppm_region_diff "$DIR/before.ppm" "$DIR/selected.ppm" "$ROWS_X0" "$ROW2_Y0" "$ROWS_X1" "$ROWS_Y1")"
+    if [ "${n:-0}" -gt 0 ] 2>/dev/null; then
+        pass "nav: the selected frame differs from the hold frame in the rows ($n px)"
+    else
+        fail "nav: the selected frame's rows are identical to the hold frame"
+    fi
+    if [ "${r2:-0}" -gt 0 ] 2>/dev/null; then
+        pass "nav: the second row changed from the hold frame ($r2 px): the selection is on row 2"
+    else
+        fail "nav: the second row is identical to the hold frame: the selection did not move"
+    fi
+    if [ "${r1:-0}" -gt 0 ] 2>/dev/null; then
+        pass "nav: the first row changed from the hold frame ($r1 px): the selection left row 1"
+    else
+        fail "nav: the first row is still selected in the captured frame"
+    fi
+    if size="$(ppm_to_png "$DIR/selected.ppm" "$OUT/menu-keyboard-selected-1920x1080.png")"; then
+        say "capture $OUT/menu-keyboard-selected-1920x1080.png ($size)"
+    else
+        fail "could not convert the selected screendump"
+    fi
+else
+    fail "nav: no selected screendump was captured"
+fi
+mon_cmd "$SOCK" "sendkey ret"
 if wait_for "$LOG" "event=key key=enter" 5; then pass "nav: Enter logged"; else fail "nav: Enter never logged"; fi
 if wait_for "$LOG" "event=entry name=log-console via=key selected=1" 5; then
     pass "nav: Enter on the second entry took log-console"
@@ -224,7 +357,7 @@ if grep -qF "stage=handoff event=jump" "$CASE_LOG"; then pass "nav: the boot sti
 # --- case 3: any key stops the countdown -----------------------------------
 say "case stop: any key stops the countdown; only Enter launches"
 boot stop
-mon "$SOCK" "sendkey a"
+mon_cmd "$SOCK" "sendkey a"
 if wait_for "$LOG" "countdown=stopped" 5; then pass "stop: a key logged countdown=stopped"; else fail "stop: no key logged countdown=stopped"; fi
 if grep -qF "event=key key=other" "$LOG"; then pass "stop: the unrelated key was logged as a key event"; else fail "stop: key event missing"; fi
 sleep 1.4
@@ -233,7 +366,7 @@ if grep -qF "event=hold result=timeout" "$LOG"; then
 else
     pass "stop: no timeout line while the countdown is stopped"
 fi
-mon "$SOCK" "sendkey ret"
+mon_cmd "$SOCK" "sendkey ret"
 if wait_for "$LOG" "event=entry name=start-argus via=key selected=0" 5; then
     pass "stop: Enter launched the default entry after the stop"
 else

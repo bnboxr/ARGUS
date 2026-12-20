@@ -4,4 +4,4 @@
 [ARGUS-LOADER] stage=bootmenu event=countdown secs=1 remaining_ms=1000
 [ARGUS-LOADER] stage=bootmenu event=hold result=timeout hold_ms=2000 action=launch_default entry=start-argus selected=0
 [ARGUS-LOADER] stage=bootmenu event=entry name=start-argus via=timeout selected=0
-[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x594c000 abi=sysv-x86_64 arg0=rdi checksum=0xef05964f
+[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5789000 abi=sysv-x86_64 arg0=rdi checksum=0xaa49edc5
