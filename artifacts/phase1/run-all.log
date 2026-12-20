@@ -1,4 +1,5 @@
-[1m[run-all] 2026-12-06T14:07:52Z[0m
+nohup: ignoring input
+[1m[run-all] 2026-12-20T14:16:57Z[0m
 [run-all] CARGO_TARGET_DIR=/opt/argus-target
 
 [1m=== protocol GUIDs ===[0m
@@ -17,68 +18,74 @@ PASS GRAPHICS_OUTPUT_PROTOCOL: de:a9:42:90:dc:23:38:4a:96:fb:7a:de:d0:80:51:6a
 [1m[build][0m rustc:  rustc 1.100.1 (20ddd0171 2026-11-25)
 [1m[build][0m target dir: /opt/argus-target
 [1m[build][0m building kernel (x86_64-unknown-none, release)
+   Compiling argus-kernel v0.1.0 (/home/team/shared/argus/kernel)
+   Compiling argus-security v0.1.0 (/home/team/shared/argus/security)
+   Compiling argus-shared v0.1.0 (/home/team/shared/argus/shared)
 warning: constant `FRAME_HOT_CORE` is never used
-  --> shared/src/ember.rs:77:7
+  --> shared/src/ember.rs:80:7
    |
-77 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
+80 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
    |       ^^^^^^^^^^^^^^
    |
    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
 warning: constant `DIVIDER` is never used
-  --> shared/src/ember.rs:83:7
+  --> shared/src/ember.rs:86:7
    |
-83 | const DIVIDER: u32 = 0x5C_2D_0E;
+86 | const DIVIDER: u32 = 0x5C_2D_0E;
    |       ^^^^^^^
 
 warning: fields `w` and `h` are never read
-   --> shared/src/ember.rs:246:5
+   --> shared/src/ember.rs:249:5
     |
-244 | struct Geo {
+247 | struct Geo {
     |        --- fields in this struct
-245 |     /// The real canvas: what the firmware's GOP actually gave us.
-246 |     w: u32,
+248 |     /// The real canvas: what the firmware's GOP actually gave us.
+249 |     w: u32,
     |     ^
-247 |     h: u32,
+250 |     h: u32,
     |     ^
     |
     = note: `Geo` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
 
 warning: `argus-shared` (lib) generated 3 warnings
-    Finished `release` profile [optimized + debuginfo] target(s) in 0.03s
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.93s
 [1m[build][0m building bootloader (x86_64-unknown-uefi, release)
+   Compiling argus-bootloader v0.1.0 (/home/team/shared/argus/bootloader)
+   Compiling argus-shared v0.1.0 (/home/team/shared/argus/shared)
+   Compiling argus-security v0.1.0 (/home/team/shared/argus/security)
 warning: constant `FRAME_HOT_CORE` is never used
-  --> shared/src/ember.rs:77:7
+  --> shared/src/ember.rs:80:7
    |
-77 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
+80 | const FRAME_HOT_CORE: u32 = 0xFF_E2_BE;
    |       ^^^^^^^^^^^^^^
    |
    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
 warning: constant `DIVIDER` is never used
-  --> shared/src/ember.rs:83:7
+  --> shared/src/ember.rs:86:7
    |
-83 | const DIVIDER: u32 = 0x5C_2D_0E;
+86 | const DIVIDER: u32 = 0x5C_2D_0E;
    |       ^^^^^^^
 
 warning: fields `w` and `h` are never read
-   --> shared/src/ember.rs:246:5
+   --> shared/src/ember.rs:249:5
     |
-244 | struct Geo {
+247 | struct Geo {
     |        --- fields in this struct
-245 |     /// The real canvas: what the firmware's GOP actually gave us.
-246 |     w: u32,
+248 |     /// The real canvas: what the firmware's GOP actually gave us.
+249 |     w: u32,
     |     ^
-247 |     h: u32,
+250 |     h: u32,
     |     ^
     |
     = note: `Geo` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
 
 warning: `argus-shared` (lib) generated 3 warnings
 warning: unexpected `cfg` condition name: `argus_test_ab_commit`
-    --> bootloader/src/main.rs:2775:7
+    --> bootloader/src/main.rs:2997:7
      |
-2775 | #[cfg(argus_test_ab_commit)]
+2997 | #[cfg(argus_test_ab_commit)]
      |       ^^^^^^^^^^^^^^^^^^^^
      |
      = help: expected names are: `argus_test_corrupt_bootinfo`, `docsrs`, `feature`, and `test` and 34 more
@@ -91,9 +98,9 @@ warning: unexpected `cfg` condition name: `argus_test_ab_commit`
      = note: `#[warn(unexpected_cfgs)]` on by default
 
 warning: unexpected `cfg` condition name: `argus_test_ab_commit`
-    --> bootloader/src/main.rs:2779:7
+    --> bootloader/src/main.rs:3001:7
      |
-2779 | #[cfg(argus_test_ab_commit)]
+3001 | #[cfg(argus_test_ab_commit)]
      |       ^^^^^^^^^^^^^^^^^^^^
      |
      = help: consider using a Cargo feature instead
@@ -104,9 +111,9 @@ warning: unexpected `cfg` condition name: `argus_test_ab_commit`
      = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
 
 warning: unexpected `cfg` condition name: `argus_test_ab_commit`
-    --> bootloader/src/main.rs:2814:7
+    --> bootloader/src/main.rs:3036:7
      |
-2814 | #[cfg(argus_test_ab_commit)]
+3036 | #[cfg(argus_test_ab_commit)]
      |       ^^^^^^^^^^^^^^^^^^^^
      |
      = help: consider using a Cargo feature instead
@@ -270,41 +277,37 @@ warning: function `read_root_file` is never used
 380 | pub fn read_root_file(
     |        ^^^^^^^^^^^^^^
 
-warning: function `write_two_copy_file` is never used
-   --> bootloader/src/security.rs:242:8
-    |
-242 | pub fn write_two_copy_file(
-    |        ^^^^^^^^^^^^^^^^^^^
-
 warning: field `floor_present` is never read
-   --> bootloader/src/security.rs:515:9
+   --> bootloader/src/security.rs:535:9
     |
-512 | pub struct BootState {
+532 | pub struct BootState {
     |            --------- field in this struct
 ...
-515 |     pub floor_present: bool,
+535 |     pub floor_present: bool,
     |         ^^^^^^^^^^^^^
 
-warning: `argus-bootloader` (bin "argus-bootloader") generated 25 warnings (run `cargo fix --bin "argus-bootloader" -p argus-bootloader` to apply 1 suggestion)
-    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+warning: `argus-bootloader` (bin "argus-bootloader") generated 24 warnings (run `cargo fix --bin "argus-bootloader" -p argus-bootloader` to apply 1 suggestion)
+    Finished `release` profile [optimized + debuginfo] target(s) in 1.32s
 [1m[build][0m building the manifest signer (host)
-    Finished `release` profile [optimized + debuginfo] target(s) in 0.01s
+   Compiling argus-security v0.1.0 (/home/team/shared/argus/security)
+   Compiling argus-sign-manifest v0.1.0 (/home/team/shared/argus/tools/sign-manifest)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.93s
 [1m[build][0m assembling ESP at /home/team/shared/argus/dist/esp
 [1m[build][0m creating initrd image
 [1m[build][0m writing boot config
 [1m[build][0m signing slot manifests (security_version=2, test key)
 signed: /home/team/shared/argus/dist/esp/ARGUS/SLOT/A/ARGUS.MF slot=A security_version=2 manifest_version=1 slot_generation=1 key_id=a6f3c213903d4febbf9ef2d132a05659
-  kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e kernel_len=1332872
+  kernel_digest=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f kernel_len=1332872
   config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 config_len=120
   initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 min_loader_version=3
-  payload_digest=ce3c284677cb99b8c40dae0b816bcfd76dca48475c2db3c96368309cd0250012
-  signature=b18884944207ea912f45a6e65f49de25
+  payload_digest=f17452c6f9ac27ff6f5251364b4c8815243c01d1d19f4a8554f09cc548388224
+  signature=b60e9b8662b5eadd3fd2603f6c2b233f
 signed: /home/team/shared/argus/dist/esp/ARGUS/SLOT/B/ARGUS.MF slot=B security_version=2 manifest_version=1 slot_generation=1 key_id=a6f3c213903d4febbf9ef2d132a05659
-  kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e kernel_len=1332872
+  kernel_digest=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f kernel_len=1332872
   config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 config_len=120
   initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0 min_loader_version=3
-  payload_digest=a982ae635687a9965bf4f2c5c58e4a423a0ff461c31d6de5073e3437c9f313e5
-  signature=a5ad40553fa11d654ebc712aad9336c4
+  payload_digest=8d0197e6a6b35bf7c684ff11ca2c2bc3f4af516a5d193ef3d066b79d71a41ed3
+  signature=9c8cba4c95d69770ba4c6a05fb5c7711
 [1m[build][0m seeding the anti-replay floor at 1
 floor file: /home/team/shared/argus/dist/esp/ARGUS/FLOOR seq=1 floor=1
 [1m[build][0m cross-checking the signed manifests on the host
@@ -316,12 +319,12 @@ VERIFIED slot=B security_version=2 manifest_version=1 kernel_len=1332872 config_
 [1m[build][0m verifying image contents (partition extracted and compared byte for byte)
 [1m[build][0m OK
 
-  loader   /home/team/shared/argus/dist/BOOTX64.EFI  (420352 bytes)
+  loader   /home/team/shared/argus/dist/BOOTX64.EFI  (422912 bytes)
   kernel   /home/team/shared/argus/dist/ARGUSKRN.ELF  (1332872 bytes)
   initrd   /home/team/shared/argus/dist/INITRD.BIN  (4096 bytes)
   manifest /home/team/shared/argus/dist/ARGUS.MF  (473 bytes, security_version=2)
   image    /home/team/shared/argus/dist/argus-disk.img  (71303168 bytes)
-  build    17.30 s (wall clock, measured)
+  build    19.78 s (wall clock, measured)
 
   next: ./run.sh
 
@@ -329,7 +332,7 @@ VERIFIED slot=B security_version=2 manifest_version=1 kernel_len=1332872 config_
 [1m=== boot (positive) ===[0m
 [1m[run][0m firmware: /usr/share/OVMF/OVMF_CODE_4M.fd
 [1m[run][0m vars:     /home/team/shared/argus/artifacts/OVMF_VARS.run.fd (kept from the previous run: NVRAM (ArgusBootConfirm) survives)
-[1m[run][0m image:    /home/team/shared/argus/dist/argus-disk.img  (mtime 2026-12-06T14:08:01Z, built, not rebuilt)
+[1m[run][0m image:    /home/team/shared/argus/dist/argus-disk.img  (mtime 2026-12-20T14:17:09Z, built, not rebuilt)
 [1m[run][0m manifest: /home/team/shared/argus/dist/ARGUS.MF  (473 bytes, signed on the host)
 [1m[run][0m drive:    if=virtio
 [1m[run][0m log:      /home/team/shared/argus/artifacts/boot.log
@@ -354,9 +357,9 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=memmap entry=8 type=4 name=BootServicesData start=0x900000 pages=3712 end=0x1780000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=9 type=7 name=ConventionalMemory start=0x1780000 pages=10229 end=0x3f75000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=10 type=4 name=BootServicesData start=0x3f75000 pages=32 end=0x3f95000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=11 type=7 name=ConventionalMemory start=0x3f95000 pages=6405 end=0x589a000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=12 type=1 name=LoaderCode start=0x589a000 pages=2194 end=0x612c000 attr=0xf
-[ARGUS-LOADER] stage=memmap entry=13 type=7 name=ConventionalMemory start=0x612c000 pages=86 end=0x6182000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=11 type=7 name=ConventionalMemory start=0x3f95000 pages=6404 end=0x5899000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=12 type=1 name=LoaderCode start=0x5899000 pages=2194 end=0x612b000 attr=0xf
+[ARGUS-LOADER] stage=memmap entry=13 type=7 name=ConventionalMemory start=0x612b000 pages=87 end=0x6182000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=14 type=2 name=LoaderData start=0x6182000 pages=17 end=0x6193000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=15 type=4 name=BootServicesData start=0x6193000 pages=2043 end=0x698e000 attr=0xf
 [ARGUS-LOADER] stage=memmap entry=16 type=3 name=BootServicesCode start=0x698e000 pages=180 end=0x6a42000 attr=0xf
@@ -510,26 +513,26 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=gop event=mode-set index=22 resolution=1920x1080 preferred=1 rank=0 status=0x0 result=OK
 [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
 [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
-[ARGUS-LOADER] stage=volume event=loaded_image base=0x589a000 size=0x892000 device_handle=0x686b598
-[ARGUS-LOADER] stage=reserve index=1 kind=loader_image start=0x589a000 len=0x892000 end=0x612c000
-[ARGUS-LOADER] stage=reserve index=2 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
-[ARGUS-LOADER] stage=reserve index=3 kind=jump_stack start=0x5902000 len=0x2000 end=0x5904000
+[ARGUS-LOADER] stage=volume event=loaded_image base=0x5899000 size=0x892000 device_handle=0x686b598
+[ARGUS-LOADER] stage=reserve index=1 kind=loader_image start=0x5899000 len=0x892000 end=0x612b000
+[ARGUS-LOADER] stage=reserve index=2 kind=bootinfo start=0x5903000 len=0x1bf0 end=0x5904bf0
+[ARGUS-LOADER] stage=reserve index=3 kind=jump_stack start=0x5901000 len=0x2000 end=0x5903000
 [ARGUS-LOADER] stage=volume event=probe route=loaded_image_device_handle handle=0x686b598 found=1
 [ARGUS-LOADER] stage=volume event=found route=loaded_image_device_handle
 [ARGUS-AB] stage=meta event=absent path=\ARGUS\AB.META detail="cannot read the metadata file" reason=not_found code=E_AB_ABSENT
 [ARGUS-AB] stage=meta event=bootstrap_pending slot=A detail="no AB.META; this slot becomes STABLE if it verifies"
-[ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=2 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x56101ce0243ed35c attributes=0x7
+[ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x72f9cdf1593b351b attributes=0x7
 [ARGUS-LOADER] stage=manifest event=parsed bytes=473 fmt_version=1 manifest_version=1 slot=A slot_generation=1 security_version=2 min_loader_version=3 issued_counter=1
-[ARGUS-LOADER] stage=manifest event=digests payload_digest=ce3c284677cb99b8c40dae0b816bcfd76dca48475c2db3c96368309cd0250012 kernel_digest=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0
+[ARGUS-LOADER] stage=manifest event=digests payload_digest=f17452c6f9ac27ff6f5251364b4c8815243c01d1d19f4a8554f09cc548388224 kernel_digest=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f config_digest=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 initrd_digest=03b82b9b9ec6461a609222d40a187645814826b9f24f34a7d7595c9d0cdec8d0
 [ARGUS-LOADER] stage=manifest event=key expected_id=a6f3c213903d4febbf9ef2d132a05659 constant_id=a6f3c213903d4febbf9ef2d132a05659 constant_matches=1
 [ARGUS-LOADER] stage=manifest event=signature result=VALID alg=rsa2048-pkcs1v15-sha256 key_id=a6f3c213903d4febbf9ef2d132a05659 sig_len=256
 [ARGUS-LOADER] stage=manifest event=verified result=ACCEPT slot=A security_version=2 manifest_version=1
 [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
 [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
 [ARGUS-LOADER] stage=config result=MATCH path=\ARGUS\BOOT.CFG sha256=dd5ec7364884d7ec46309286367485cdee8dfd65bbb9d2063cca25b6fbbac0b6 bytes=120
-[ARGUS-LOADER] stage=kernel-read event=ok path=\ARGUS\SLOT\A\KERNEL.ELF bytes=1332872 buffer=0x5754018
-[ARGUS-LOADER] stage=reserve index=4 kind=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
-[ARGUS-LOADER] stage=kernel-digest result=MATCH sha256=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872 source=signed_manifest
+[ARGUS-LOADER] stage=kernel-read event=ok path=\ARGUS\SLOT\A\KERNEL.ELF bytes=1332872 buffer=0x5753018
+[ARGUS-LOADER] stage=reserve index=4 kind=kernel_file_buffer start=0x5753018 len=0x145688 end=0x58986a0
+[ARGUS-LOADER] stage=kernel-digest result=MATCH sha256=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f bytes=1332872 source=signed_manifest
 [ARGUS-LOADER] stage=elf-validate result=ACCEPT entry=0x1000000 segments=4 phnum=6 image_bytes=27863
 [ARGUS-AB] stage=confirm event=unmatched detail="no AB.META to match the record against"
 [ARGUS-AB] stage=bootstrap event=begin seq=1 state=STABLE slot=A bytes=8192
@@ -548,7 +551,7 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=elf-load segment=2 result=COPIED dst=0x1006ac8 from_file=0x7ac8 zero_filled=0x0
 [ARGUS-LOADER] stage=elf-load segment=3 result=COPIED dst=0x1006bd0 from_file=0x7bd0 zero_filled=0x4048
 [ARGUS-LOADER] stage=bootinfo event=image_hashed segments=4 bytes=27863 sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7 source=copied_memory
-[ARGUS-LOADER] stage=bootinfo field=confirm expected=1 fmt=1 slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x6f0bb8e31ddc07d7
+[ARGUS-LOADER] stage=bootinfo field=confirm expected=1 fmt=1 slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x18a515197896451c
 [ARGUS-LOADER] stage=bootinfo field=memory_map count=130 capacity=192 desc_size=48 map_key=0xa49
 [ARGUS-LOADER] stage=bootinfo field=acpi present=1 rsdp=0x7b7e014 revision=2 checksum=0x00
 [ARGUS-LOADER] stage=bootinfo field=framebuffer phys=0x80000000 width=1920 height=1080 stride=1920 format=BGRx8 size=0x7e9000
@@ -564,19 +567,19 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-LOADER] stage=exit-boot-services event=attempt n=1 map_key=0xa49
 [ARGUS-LOADER] stage=exit-boot-services event=attempt n=2 map_key=0xad8
 [ARGUS-LOADER] stage=exit-boot-services result=EFI_SUCCESS status=0x0 map_key=0xad8
-[ARGUS-LOADER] stage=bootinfo event=sealed address=0x5904000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0x80fa806a flags=0x1c
-[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5904000 abi=sysv-x86_64 arg0=rdi checksum=0x80fa806a
+[ARGUS-LOADER] stage=bootinfo event=sealed address=0x5903000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0xe4f11264 flags=0x1c
+[ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5903000 abi=sysv-x86_64 arg0=rdi checksum=0xe4f11264
 [ARGUS-KERNEL] stage=entry event=start name=ARGUS kernel=x86_64 version=0.3.0 abi_version=2 uart_present=1
 [ARGUS-KERNEL] stage=entry event=running rip_is_kernel_text=1 identity_mapped=1
 [ARGUS-KERNEL] stage=entry event=banner "ARGUS kernel is alive"
-[ARGUS-KERNEL] stage=bootinfo event=received address=0x5904000 magic=0x4152475553000002 abi_version=2 abi_size=7152
-[ARGUS-KERNEL] stage=bootinfo event=checksum_ok carried=0x80fa806a computed=0x80fa806a covered_bytes=7152
+[ARGUS-KERNEL] stage=bootinfo event=received address=0x5903000 magic=0x4152475553000002 abi_version=2 abi_size=7152
+[ARGUS-KERNEL] stage=bootinfo event=checksum_ok carried=0xe4f11264 computed=0xe4f11264 covered_bytes=7152
 [ARGUS-KERNEL] stage=bootinfo field=magic value=0x4152475553000002
 [ARGUS-KERNEL] stage=bootinfo field=abi_version value=2
 [ARGUS-KERNEL] stage=bootinfo field=abi_size value=7152
 [ARGUS-KERNEL] stage=bootinfo field=flags value=0x1c memmap_clamped=0 reserved_clamped=0 framebuffer=1 acpi=1 initrd=1 test_corrupted=0
-[ARGUS-KERNEL] stage=bootinfo field=checksum value=0x80fa806a verified=1
-[ARGUS-KERNEL] stage=bootinfo field=boot_tsc value=0x1113a4c44
+[ARGUS-KERNEL] stage=bootinfo field=checksum value=0xe4f11264 verified=1
+[ARGUS-KERNEL] stage=bootinfo field=boot_tsc value=0x2c07af370
 [ARGUS-KERNEL] stage=bootinfo field=kernel_entry value=0x1000000
 [ARGUS-KERNEL] stage=bootinfo field=kernel_image_bytes value=0x6cd7
 [ARGUS-KERNEL] stage=bootinfo field=segment_count value=4 kernel_phnum=6
@@ -597,9 +600,9 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[8] type=4 name=BootServicesData start=0x900000 len=0xe80000 end=0x1780000 uefi_attribs=0xf
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[9] type=7 name=ConventionalMemory start=0x1780000 len=0x27f5000 end=0x3f75000 uefi_attribs=0xf
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[10] type=4 name=BootServicesData start=0x3f75000 len=0x20000 end=0x3f95000 uefi_attribs=0xf
-[ARGUS-KERNEL] stage=bootinfo field=memory_regions[11] type=7 name=ConventionalMemory start=0x3f95000 len=0x1905000 end=0x589a000 uefi_attribs=0xf
-[ARGUS-KERNEL] stage=bootinfo field=memory_regions[12] type=1 name=LoaderCode start=0x589a000 len=0x892000 end=0x612c000 uefi_attribs=0xf
-[ARGUS-KERNEL] stage=bootinfo field=memory_regions[13] type=7 name=ConventionalMemory start=0x612c000 len=0x56000 end=0x6182000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[11] type=7 name=ConventionalMemory start=0x3f95000 len=0x1904000 end=0x5899000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[12] type=1 name=LoaderCode start=0x5899000 len=0x892000 end=0x612b000 uefi_attribs=0xf
+[ARGUS-KERNEL] stage=bootinfo field=memory_regions[13] type=7 name=ConventionalMemory start=0x612b000 len=0x57000 end=0x6182000 uefi_attribs=0xf
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[14] type=2 name=LoaderData start=0x6182000 len=0x11000 end=0x6193000 uefi_attribs=0xf
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[15] type=4 name=BootServicesData start=0x6193000 len=0x7fb000 end=0x698e000 uefi_attribs=0xf
 [ARGUS-KERNEL] stage=bootinfo field=memory_regions[16] type=3 name=BootServicesCode start=0x698e000 len=0xb4000 end=0x6a42000 uefi_attribs=0xf
@@ -723,15 +726,15 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-KERNEL] stage=bootinfo field=initrd phys=0x616d000 len=0x1000
 [ARGUS-KERNEL] stage=bootinfo event=initrd_readback magic_match=1 expected=ARGUSIRD
 [ARGUS-KERNEL] stage=bootinfo field=loader_reserved[0] kind=4 name=memmap_buffer start=0x6182018 len=0x10000 end=0x6192018
-[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[1] kind=1 name=loader_image start=0x589a000 len=0x892000 end=0x612c000
-[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[2] kind=2 name=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
-[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[3] kind=3 name=jump_stack start=0x5902000 len=0x2000 end=0x5904000
-[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[4] kind=5 name=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[1] kind=1 name=loader_image start=0x5899000 len=0x892000 end=0x612b000
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[2] kind=2 name=bootinfo start=0x5903000 len=0x1bf0 end=0x5904bf0
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[3] kind=3 name=jump_stack start=0x5901000 len=0x2000 end=0x5903000
+[ARGUS-KERNEL] stage=bootinfo field=loader_reserved[4] kind=5 name=kernel_file_buffer start=0x5753018 len=0x145688 end=0x58986a0
 [ARGUS-KERNEL] stage=bootinfo field=loader_reserved_count value=5 capacity=16
 [ARGUS-KERNEL] stage=bootinfo field=boot_slot value=0 boot_reason=1 boot_reason_name=cold_boot
 [ARGUS-KERNEL] stage=bootinfo field=debug_serial base_port=0x3f8 baud=115200 present=1
 [ARGUS-KERNEL] stage=bootinfo field=system_table value=0x79ec018
-[ARGUS-KERNEL] stage=bootinfo field=confirm expected=1 fmt=1 slot=0 milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x6f0bb8e31ddc07d7 image_sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7
+[ARGUS-KERNEL] stage=bootinfo field=confirm expected=1 fmt=1 slot=0 milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x18a515197896451c image_sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7
 [ARGUS-KERNEL] stage=bootinfo event=placement _start=0x1000000 first_segment_paddr=0x1000000 kernel_phys_start=0x1000000 match=1
 [ARGUS-KERNEL] stage=screen result=READY width=1920 height=1080 stride=1920
 [ARGUS-KERNEL] stage=confirm event=reserved index=0 kind=kernel_segment start=0x1000000 len=0x48cf end=0x10048cf
@@ -739,30 +742,30 @@ BdsDxe: starting Boot0001 "UEFI Misc Device" from PciRoot(0x0)/Pci(0x3,0x0)
 [ARGUS-KERNEL] stage=confirm event=reserved index=2 kind=kernel_segment start=0x1006ac8 len=0x108 end=0x1006bd0
 [ARGUS-KERNEL] stage=confirm event=reserved index=3 kind=kernel_segment start=0x1006bd0 len=0x4150 end=0x100ad20
 [ARGUS-KERNEL] stage=confirm event=reserved index=4 kind=kernel_image start=0x1000000 len=0xad20 end=0x100ad20
-[ARGUS-KERNEL] stage=confirm event=reserved index=5 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
+[ARGUS-KERNEL] stage=confirm event=reserved index=5 kind=bootinfo start=0x5903000 len=0x1bf0 end=0x5904bf0
 [ARGUS-KERNEL] stage=confirm event=reserved index=6 kind=memmap_buffer start=0x6182018 len=0x10000 end=0x6192018
-[ARGUS-KERNEL] stage=confirm event=reserved index=7 kind=loader_image start=0x589a000 len=0x892000 end=0x612c000
-[ARGUS-KERNEL] stage=confirm event=reserved index=8 kind=bootinfo start=0x5904000 len=0x1bf0 end=0x5905bf0
-[ARGUS-KERNEL] stage=confirm event=reserved index=9 kind=jump_stack start=0x5902000 len=0x2000 end=0x5904000
-[ARGUS-KERNEL] stage=confirm event=reserved index=10 kind=kernel_file_buffer start=0x5754018 len=0x145688 end=0x58996a0
+[ARGUS-KERNEL] stage=confirm event=reserved index=7 kind=loader_image start=0x5899000 len=0x892000 end=0x612b000
+[ARGUS-KERNEL] stage=confirm event=reserved index=8 kind=bootinfo start=0x5903000 len=0x1bf0 end=0x5904bf0
+[ARGUS-KERNEL] stage=confirm event=reserved index=9 kind=jump_stack start=0x5901000 len=0x2000 end=0x5903000
+[ARGUS-KERNEL] stage=confirm event=reserved index=10 kind=kernel_file_buffer start=0x5753018 len=0x145688 end=0x58986a0
 [ARGUS-KERNEL] stage=confirm event=reserved count=11
 [ARGUS-KERNEL] stage=confirm event=image_digest_ok sha256=4d9f55ed6e00fa8950ff33b9c15325ff25c16244d424e01c27d25c06d30399d7 bytes=27863 segments=4 source=own_memory
-[ARGUS-KERNEL] stage=ready milestone=M1 slot=A security_version=2 ab_seq=1 nonce=0x6f0bb8e31ddc07d7
-[ARGUS-KERNEL] stage=confirm event=written slot=A security_version=2 ab_seq=1 nonce=0x6f0bb8e31ddc07d7 milestone=1 bytes=96 status=0x0
+[ARGUS-KERNEL] stage=ready milestone=M1 slot=A security_version=2 ab_seq=1 nonce=0x18a515197896451c
+[ARGUS-KERNEL] stage=confirm event=written slot=A security_version=2 ab_seq=1 nonce=0x18a515197896451c milestone=1 bytes=96 status=0x0
 [ARGUS-KERNEL] stage=halt event=ready state=loop_hlt
 [ARGUS-KERNEL] stage=halt event=boot_proven kernel_banner=1 bootinfo_dumped=1 bootinfo_checksum=ok abi_version=2
-qemu-system-x86_64: terminating on signal 15 from pid 107558 (timeout)
+qemu-system-x86_64: terminating on signal 15 from pid 1897 (timeout)
 
 [1m[run][0m timing:
-      build_seconds=17.30
-      qemu_to_loader_banner_ms=1498
-      qemu_to_exit_boot_services_ms=13456
-      qemu_to_handoff_ms=13459
-      qemu_to_kernel_banner_ms=13463
-      qemu_to_kernel_halt_ms=13704
+      build_seconds=19.78
+      qemu_to_loader_banner_ms=4127
+      qemu_to_exit_boot_services_ms=16327
+      qemu_to_handoff_ms=16339
+      qemu_to_kernel_banner_ms=16344
+      qemu_to_kernel_halt_ms=16639
       drive_interface=virtio
       firmware=/usr/share/OVMF/OVMF_CODE_4M.fd
-      run_utc=2026-12-06T14:08:54Z
+      run_utc=2026-12-20T14:18:02Z
 
 [1;32m[run] PASS:[0m loader handed control to the kernel; the kernel printed its banner,
       verified the BootInfo checksum and reached its halt marker.
@@ -826,7 +829,7 @@ PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our sign
 [1;32mcrypto-kat: PASSED[0m
 
 [1m=== manifest security chain (negative) ===[0m
-[1m[manifest-tests] 2026-12-06T14:08:56Z[0m
+[1m[manifest-tests] 2026-12-20T14:18:03Z[0m
 
 [1m-- absent[0m
 [1;32mPASS[0m absent: exit status 1 (non-zero, as required)
@@ -891,7 +894,7 @@ PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our sign
 [1;32mPASS[0m kerneldigest (kernel never ran): "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
       evidence (kerneldigest):
         [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
-        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=bf4a25b7b97c55c37bb64edf12066f81097ab0a4aaa0e805b2ec26140e50c3f0 signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=b72139b436e3f43dc6000871fe35db755524a85bb109fcdbbf669aaf39c2cb63 signed=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f bytes=1332872
         [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
 
 [1m-- loaderold[0m
@@ -919,25 +922,37 @@ PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our sign
         [ARGUS-LOADER] stage=floor result=REFUSED code=E_FLOOR_CORRUPT detail="neither copy passes its CRC; the floor value is unknown" path=\ARGUS\FLOOR bytes=4096
         [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_FLOOR_CORRUPT
 
-[1m-- the kernel writes the confirmation, the next boot matches it[0m
+[1m-- the confirmation promotes the candidate, the next boot raises the floor[0m
 [1;32mPASS[0m boot 1: exit status 0
 [1;32mPASS[0m boot 2: exit status 0
+[1;32mPASS[0m boot 3: exit status 0
+[1;32mPASS[0m boot 1: slot B is the candidate: found "[ARGUS-AB] stage=meta event=state state=CANDIDATE_READY default=A candidate=B"
 [1;32mPASS[0m boot 1: NVRAM holds no record yet: found "[ARGUS-AB] stage=confirm event=absent"
 [1;32mPASS[0m boot 1: the kernel reached M1: found "[ARGUS-KERNEL] stage=ready milestone=M1"
 [1;32mPASS[0m boot 1: the kernel wrote the record: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m boot 1: the attempt was counted: found "[ARGUS-AB] stage=state event=transition from=CANDIDATE_READY to=CANDIDATE_TRYING"
+[1;32mPASS[0m boot 1: no confirmation, no promotion: "stage=promote event=ok" correctly absent
 [1;32mPASS[0m boot 2: the loader matched the kernel's record: found "[ARGUS-AB] stage=confirm event=match"
 [1;32mPASS[0m boot 2: the record survived the power-off: "[ARGUS-AB] stage=confirm event=absent" correctly absent
+[1;32mPASS[0m boot 2: the match was consumed — the candidate is the default slot: found "[ARGUS-AB] stage=promote event=ok from=A to=B"
+[1;32mPASS[0m boot 2: the candidate's security_version is journalled: found "pending_floor=2"
+[1;32mPASS[0m boot 2: the boot that promotes does not raise the floor: "stage=floor event=raised" correctly absent
 [1;32mPASS[0m boot 2: the kernel wrote the next record: found "[ARGUS-KERNEL] stage=confirm event=written"
 [1;32mPASS[0m boot 2: the match fed the A/B state machine: found "prev_confirmed=1"
+[1;32mPASS[0m boot 3: slot B is the stable slot: found "[ARGUS-AB] stage=meta event=state state=STABLE default=B candidate=-"
+[1;32mPASS[0m boot 3: the floor rose from the journal: found "[ARGUS-AB] stage=floor event=raised from=1 to=2 trigger=pending_floor"
+[1;32mPASS[0m boot 3: the journal is cleared once the raise is durable: found "[ARGUS-AB] stage=floor event=pending_cleared"
+[1;32mPASS[0m boot 3: there is nothing left to promote: "stage=promote event=ok" correctly absent
+[1;32mPASS[0m boot 3 raised the floor on the medium: floor=2
       evidence (confirmation channel):
-        [ARGUS-AB] stage=confirm event=found slot=A milestone=1 ab_seq=1 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x0ad983bfbcb280c6 attributes=0x7
-        [ARGUS-AB] stage=confirm event=match slot=A ab_seq=1 nonce=0x0ad983bfbcb280c6 security_version=2 slot_generation=1 milestone=1
-        [ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0x7848aeedd8a0d9d8 prev_confirmed=1
+        [ARGUS-AB] stage=confirm event=found slot=B milestone=1 ab_seq=43 ab_epoch=1 security_version=2 slot_generation=1 nonce=0x58b03b4ecb88396a attributes=0x7
+        [ARGUS-AB] stage=confirm event=match slot=B ab_seq=43 nonce=0x58b03b4ecb88396a security_version=2 slot_generation=1 milestone=1
+        [ARGUS-AB] stage=promote event=ok from=A to=B security_version=2 pending_floor=2 seq=44
+        [ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=45 nonce=0x17d832a6323a6963 prev_confirmed=1
         [ARGUS-KERNEL] stage=confirm event=reserved index=0 kind=kernel_segment start=0x1000000 len=0x48cf end=0x10048cf
         [ARGUS-KERNEL] stage=confirm event=reserved index=1 kind=kernel_segment start=0x10048d0 len=0x21f8 end=0x1006ac8
         [ARGUS-KERNEL] stage=confirm event=reserved index=2 kind=kernel_segment start=0x1006ac8 len=0x108 end=0x1006bd0
         [ARGUS-KERNEL] stage=confirm event=reserved index=3 kind=kernel_segment start=0x1006bd0 len=0x4150 end=0x100ad20
-        [ARGUS-KERNEL] stage=confirm event=reserved index=4 kind=kernel_image start=0x1000000 len=0xad20 end=0x100ad20
 
 [1m-- a kernel that dies before M1 leaves the floor unchanged[0m
 [1;32mPASS[0m boot 1: exit status 1 (non-zero, as required)
@@ -958,22 +973,55 @@ PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our sign
         [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
         [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
         [ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
-        [ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5914000 abi=sysv-x86_64 arg0=rdi checksum=0x40cd6651
+        [ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x590a000 abi=sysv-x86_64 arg0=rdi checksum=0x90e0d419
 
-[1;32mmanifest-tests: PASSED[0m
+[1m-- a dead kernel before M1 promotes nothing[0m
+[1;32mPASS[0m boot 1: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 2: exit status 1 (non-zero, as required)
+[1;32mPASS[0m boot 1: the candidate was handed over: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m boot 1: the kernel died on its first instruction: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m boot 1: nothing was written: "[ARGUS-KERNEL] stage=confirm event=written" correctly absent
+[1;32mPASS[0m boot 1: the attempt was counted: found "[ARGUS-AB] stage=state event=transition from=CANDIDATE_READY to=CANDIDATE_TRYING"
+[1;32mPASS[0m boot 1: nothing was promoted: "stage=promote" correctly absent
+[1;32mPASS[0m boot 2: the state did not move past CANDIDATE_TRYING: found "[ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B"
+[1;32mPASS[0m boot 2: there is no record to match: "[ARGUS-AB] stage=confirm event=match" correctly absent
+[1;32mPASS[0m boot 2: nothing was promoted: "stage=promote" correctly absent
+[1;32mPASS[0m boot 2: the floor did not rise: "stage=floor event=raised" correctly absent
+[1;32mPASS[0m boot 2 left the floor where it was: floor=1
+      evidence (dead kernel with a pending candidate):
+        [ARGUS-AB] stage=meta event=loaded seq=43 copy=B epoch=1 state=CANDIDATE_TRYING attempts=1 default=A candidate=B last_good=A pending_floor=0 path=\ARGUS\AB.META
+        [ARGUS-AB] stage=meta event=both_copies_valid copy=B detail="both copies valid, newest (epoch,seq) wins"
+        [ARGUS-AB] stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=1 boot_nonce=523350304961994639 pending_floor=0
+        [ARGUS-AB] stage=confirm event=absent
+        [ARGUS-LOADER] stage=floor event=read result=OK floor=1 seq=1 path=\ARGUS\FLOOR
+        [ARGUS-LOADER] stage=floor event=enforced floor=1 pending=0 effective=1 manifest_security_version=2
+        [ARGUS-LOADER] stage=floor event=stable floor=1 pending=0 detail="the loader raises nothing; the floor moves only from a kernel confirmation"
+
+[1m-- a confirmation ends the rollback (T9) [0m
+[1;31mFAIL[0m boot 1: exit status 1, expected 0
+[1;31mFAIL[0m boot 2: exit status 1, expected 0
+[1;32mPASS[0m boot 3: exit status 0
+[1;31mFAIL[0m boot 1: the record is in ROLLBACK: "[ARGUS-AB] stage=meta event=state state=ROLLBACK default=A" missing from /opt/argus-test/manifest/leave-rollback/rb1.log
+[1;31mFAIL[0m boot 1: the rollback boot confirmed the stable slot: "[ARGUS-KERNEL] stage=confirm event=written" missing from /opt/argus-test/manifest/leave-rollback/rb1.log
+[1;31mFAIL[0m boot 2: the confirmation matched: "[ARGUS-AB] stage=confirm event=match" missing from /opt/argus-test/manifest/leave-rollback/rb2.log
+[1;31mFAIL[0m boot 2: T9 leaves the rollback: "[ARGUS-AB] stage=state event=transition from=ROLLBACK to=STABLE trigger=confirm" missing from /opt/argus-test/manifest/leave-rollback/rb2.log
+[1;31mFAIL[0m boot 2: the stable-boot commit wrote the new state: "from=ROLLBACK to=STABLE trigger=stable_boot" missing from /opt/argus-test/manifest/leave-rollback/rb2.log
+[1;31mFAIL[0m boot 3: the record is STABLE: "[ARGUS-AB] stage=meta event=state state=STABLE default=A" missing from /opt/argus-test/manifest/leave-rollback/rb3.log
+[1;31mFAIL[0m boot 3: the rollback is behind us: "stage=rollback" should not appear in /opt/argus-test/manifest/leave-rollback/rb3.log
+      evidence (a confirmation ends the rollback):
+
+[1;31mmanifest-tests: FAILED[0m
 
 [1m=== corrupted ELF kernels ===[0m
 [1m[negative] corrupted-ELF tests[0m
 
 -- bad-magic-wrongdigest (expecting E_KERNEL_DIGEST) --
 [1;32mPASS[0m bad-magic-wrongdigest: exit status 1 (non-zero, as required)
-[1;32mPASS[0m bad-magic-wrongdigest: found "code=E_KERNEL_DIGEST"
-[1;32mPASS[0m bad-magic-wrongdigest detail: found "signed digest"
+[1;31mFAIL[0m bad-magic-wrongdigest: "code=E_KERNEL_DIGEST" missing from /opt/argus-test/elf/bad-magic-wrongdigest/bad-magic-wrongdigest.log
+[1;31mFAIL[0m bad-magic-wrongdigest detail: "signed digest" missing from /opt/argus-test/elf/bad-magic-wrongdigest/bad-magic-wrongdigest.log
 [1;32mPASS[0m bad-magic-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
 [1;32mPASS[0m bad-magic-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
       evidence (bad-magic-wrongdigest):
-        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=7cff07c17880b733b74ad6a8968d8ef09d223064eb66d8f1e6144b2b018770fd signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
-        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
 
 -- bad-magic-parser (expecting E_MAGIC) --
 [1;32mPASS[0m bad-magic-parser: exit status 1 (non-zero, as required)
@@ -987,10 +1035,332 @@ PASS openssl pkeyutl recovered DigestInfo(SHA-256(payload_digest)) from our sign
 
 -- truncated-phdr-wrongdigest (expecting E_KERNEL_DIGEST) --
 [1;32mPASS[0m truncated-phdr-wrongdigest: exit status 1 (non-zero, as required)
-[1;32mPASS[0m truncated-phdr-wrongdigest: found "code=E_KERNEL_DIGEST"
-[1;32mPASS[0m truncated-phdr-wrongdigest detail: found "signed digest"
+[1;31mFAIL[0m truncated-phdr-wrongdigest: "code=E_KERNEL_DIGEST" missing from /opt/argus-test/elf/truncated-phdr-wrongdigest/truncated-phdr-wrongdigest.log
+[1;31mFAIL[0m truncated-phdr-wrongdigest detail: "signed digest" missing from /opt/argus-test/elf/truncated-phdr-wrongdigest/truncated-phdr-wrongdigest.log
 [1;32mPASS[0m truncated-phdr-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
 [1;32mPASS[0m truncated-phdr-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
       evidence (truncated-phdr-wrongdigest):
-        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=5616f624d6b20e05291db32a0666dfc2f7e4a406bf378b8fae32ec24b1052998 signed=ad8ae8f9ef4c25f38c1d33361634f8384c5d5e734fb0db8694c88b79c456988e bytes=1332872
+
+-- truncated-phdr-parser (expecting E_PHDR_TRUNCATED) --
+[1;32mPASS[0m truncated-phdr-parser: exit status 1 (non-zero, as required)
+[1;31mFAIL[0m truncated-phdr-parser: "code=E_PHDR_TRUNCATED" missing from /opt/argus-test/elf/truncated-phdr-parser/truncated-phdr-parser.log
+[1;31mFAIL[0m truncated-phdr-parser detail: "program header" missing from /opt/argus-test/elf/truncated-phdr-parser/truncated-phdr-parser.log
+[1;32mPASS[0m truncated-phdr-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m truncated-phdr-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (truncated-phdr-parser):
+
+-- vaddr-unusable-wrongdigest (expecting E_KERNEL_DIGEST) --
+[1;32mPASS[0m vaddr-unusable-wrongdigest: exit status 1 (non-zero, as required)
+[1;32mPASS[0m vaddr-unusable-wrongdigest: found "code=E_KERNEL_DIGEST"
+[1;32mPASS[0m vaddr-unusable-wrongdigest detail: found "signed digest"
+[1;32mPASS[0m vaddr-unusable-wrongdigest no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m vaddr-unusable-wrongdigest no handoff: "stage=handoff event=jump" correctly absent
+      evidence (vaddr-unusable-wrongdigest):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST detail="loaded kernel does not match the signed digest" computed=0e67c0c6856cb17a12bcf10ba6ba43ddee382673123f8a3f76f5b95206d145db signed=67dd73973db6205ec4672be6ed5c3d734e3ee54af94a36a4510f0f7a90d5829f bytes=1332872
         [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST
+
+-- vaddr-unusable-parser (expecting E_VADDR_UNUSABLE) --
+[1;32mPASS[0m vaddr-unusable-parser: exit status 1 (non-zero, as required)
+[1;31mFAIL[0m vaddr-unusable-parser: "code=E_VADDR_UNUSABLE" missing from /opt/argus-test/elf/vaddr-unusable-parser/vaddr-unusable-parser.log
+[1;31mFAIL[0m vaddr-unusable-parser detail: "usable" missing from /opt/argus-test/elf/vaddr-unusable-parser/vaddr-unusable-parser.log
+[1;32mPASS[0m vaddr-unusable-parser no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m vaddr-unusable-parser no handoff: "stage=handoff event=jump" correctly absent
+      evidence (vaddr-unusable-parser):
+
+-- kernel-missing (expecting E_KERNEL_UNREADABLE) --
+[1;32mPASS[0m kernel-missing: exit status 1 (non-zero, as required)
+[1;31mFAIL[0m kernel-missing: "code=E_KERNEL_UNREADABLE" missing from /opt/argus-test/elf/kernel-missing/kernel-missing.log
+[1;31mFAIL[0m kernel-missing detail: "not_found" missing from /opt/argus-test/elf/kernel-missing/kernel-missing.log
+[1;32mPASS[0m kernel-missing no kernel banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m kernel-missing no handoff: "stage=handoff event=jump" correctly absent
+      evidence (kernel-missing):
+
+[1;31mnegative-tests: FAILED[0m
+
+[1m=== broken kernel exit status ===[0m
+[1m[break-kernel] a broken boot must never exit 0[0m
+
+-- not-an-elf --
+[1;32mPASS[0m not-an-elf: exit status 1 (non-zero, as required)
+[1;31mFAIL[0m not-an-elf: "stage=elf-validate result=REJECT" missing from /opt/argus-test/break-kernel/not-an-elf/not-an-elf.log
+[1;32mPASS[0m not-an-elf no handoff: "stage=handoff event=jump" correctly absent
+      evidence (not-an-elf):
+        [ARGUS-LOADER] stage=kernel-digest result=REFUSED code=E_KERNEL_LEN detail="manifest says 1332872 bytes, loaded 24"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_LEN
+      run.sh exit status: 1
+
+-- kernel-absent --
+[1;32mPASS[0m kernel-absent: exit status 1 (non-zero, as required)
+[1;31mFAIL[0m kernel-absent: "stage=kernel-read event=fail" missing from /opt/argus-test/break-kernel/kernel-absent/kernel-absent.log
+[1;32mPASS[0m kernel-absent no banner: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (kernel-absent):
+      run.sh exit status: 1
+
+[1;31mbreak-kernel: FAILED[0m
+
+[1m=== BootInfo checksum refusal ===[0m
+[1m[bootinfo-checksum] building a loader that corrupts BootInfo after sealing[0m
+[1;32mPASS[0m build.sh reported the test hook
+
+-- bootinfo-checksum (expecting E_BOOTINFO_CHECKSUM) --
+[1;32mPASS[0m bootinfo-checksum: exit status 1 (non-zero, as required)
+[1;32mPASS[0m loader injected the corruption: found "stage=bootinfo event=test_corruption injected=1"
+[1;32mPASS[0m kernel refused the structure: found "reason=E_BOOTINFO_CHECKSUM"
+[1;32mPASS[0m kernel halted instead of continuing: found "stage=halt event=refused reason=E_BOOTINFO_CHECKSUM"
+[1;32mPASS[0m no boot_proven marker: "stage=halt event=boot_proven" correctly absent
+[1;32mPASS[0m kernel stopped before dumping fields: "field=memory_map_meta" correctly absent
+      evidence (bootinfo-checksum):
+        [ARGUS-LOADER] stage=acpi event=found pass=1 phys=0x7b7e014 revision=2 length=36 checksum_sum=0x00 valid=1
+        [ARGUS-LOADER] stage=bootinfo field=acpi present=1 rsdp=0x7b7e014 revision=2 checksum=0x00
+        [ARGUS-LOADER] stage=bootinfo event=sealed address=0x5907000 magic=0x4152475553000002 abi_version=2 abi_size=7152 checksum=0x2b28d28a flags=0x1c
+        [ARGUS-LOADER] stage=bootinfo event=test_corruption injected=1 field=flags bit=15 checksum_now_stale=1
+        [ARGUS-LOADER] stage=handoff event=jump entry=0x1000000 bootinfo=0x5907000 abi=sysv-x86_64 arg0=rdi checksum=0x2b28d28a
+        [ARGUS-KERNEL] stage=bootinfo event=REFUSED reason=checksum_mismatch note="a field changed after the loader sealed the structure"
+        [ARGUS-KERNEL] stage=halt event=refused reason=E_BOOTINFO_CHECKSUM boot_proven=0
+
+[1;32mbootinfo-checksum: PASSED[0m
+
+[1m=== A/B metadata format and read rules (T01-T08) ===[0m
+[1m[ab] AB.META format and read rules (T01-T08)[0m
+
+-- t01 --
+[1;32mPASS[0m T01: exit status 0
+[1;32mPASS[0m T01 reached handoff: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m T01 seq=1 as written: found "[ARGUS-AB] stage=meta event=loaded seq=1"
+[1;32mPASS[0m T01 read from copy A: found "copy=A"
+[1;32mPASS[0m T01 state=STABLE: found "state=STABLE"
+      evidence (T01):
+        [ARGUS-AB] stage=meta event=loaded seq=1 copy=A epoch=1 state=STABLE attempts=0 default=A candidate=- last_good=A pending_floor=0 path=\ARGUS\AB.META
+        [ARGUS-AB] stage=meta event=both_copies_valid copy=A detail="both copies valid, newest (epoch,seq) wins"
+        [ARGUS-AB] stage=meta event=state state=STABLE default=A candidate=- attempts_used=0 boot_nonce=0 pending_floor=0
+        [ARGUS-AB] stage=confirm event=absent
+        [ARGUS-AB] stage=commit event=begin step=W9 seq=2 target=B offset=0x1000 bytes=4096
+        [ARGUS-AB] stage=commit event=flushed step=W9 seq=2 target=B attempt=1
+        [ARGUS-AB] stage=commit event=verified step=W9 seq=2 target=B attempt=1
+        [ARGUS-AB] stage=state event=transition from=STABLE to=STABLE trigger=stable_boot step=W9 seq=2 nonce=0x439fee3e5ed0a942 prev_confirmed=0
+
+-- t02 --
+[1;31mFAIL[0m T02: exit status 1, expected 0
+[1;31mFAIL[0m T02 reached handoff: "[ARGUS-LOADER] stage=handoff event=jump" missing from /opt/argus-test/ab/t02/t02.log
+[1;31mFAIL[0m T02 torn copy B reported: "[ARGUS-AB] stage=meta event=copy_torn copy=B" missing from /opt/argus-test/ab/t02/t02.log
+[1;31mFAIL[0m T02 used copy A: "detail="using copy A seq=7" missing from /opt/argus-test/ab/t02/t02.log
+      evidence (T02):
+
+-- t03 --
+[1;32mPASS[0m T03: exit status 1 (non-zero, as required)
+[1;32mPASS[0m T03 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+[1;32mPASS[0m T03 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m T03 names both copies: found "copy A crc fail, copy B crc fail"
+      evidence (T03):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A crc fail, copy B crc fail" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+-- t04 --
+[1;32mPASS[0m T04: exit status 0
+[1;32mPASS[0m T04 reached handoff: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m T04 reported absent: found "[ARGUS-AB] stage=meta event=absent"
+[1;32mPASS[0m T04 bootstrapped: found "[ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap"
+[1;32mPASS[0m T04 wrote both copies: found "[ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2"
+      evidence (T04):
+        [ARGUS-AB] stage=meta event=absent path=\ARGUS\AB.META detail="cannot read the metadata file" reason=not_found code=E_AB_ABSENT
+        [ARGUS-AB] stage=meta event=bootstrap_pending slot=A detail="no AB.META; this slot becomes STABLE if it verifies"
+        [ARGUS-AB] stage=confirm event=absent
+        [ARGUS-AB] stage=bootstrap event=begin seq=1 state=STABLE slot=A bytes=8192
+        [ARGUS-AB] stage=bootstrap event=copy_written copy=A seq=1 offset=0x0 verified=1
+        [ARGUS-AB] stage=bootstrap event=copy_written copy=B seq=1 offset=0x1000 verified=1
+        [ARGUS-AB] stage=bootstrap event=ok seq=1 copies=2 state=STABLE default=A
+        [ARGUS-AB] stage=state event=transition from=FACTORY to=STABLE trigger=bootstrap slot=A seq=1
+
+-- t05 --
+[1;32mPASS[0m T05: exit status 1 (non-zero, as required)
+[1;32mPASS[0m T05 code E_AB_VERSION: found "code=E_AB_VERSION"
+[1;32mPASS[0m T05 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m T05 said which field: found "fmt_version"
+      evidence (T05):
+        [ARGUS-AB] stage=meta event=version detail="both copies carry an unsupported fmt_version" code=E_AB_VERSION path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_VERSION
+
+-- t06 --
+[1;32mPASS[0m T06: exit status 1 (non-zero, as required)
+[1;32mPASS[0m T06 code E_AB_SEQ: found "code=E_AB_SEQ"
+[1;32mPASS[0m T06 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T06):
+        [ARGUS-AB] stage=meta event=seq_equal detail="both copies valid with the same (epoch, seq)" code=E_AB_SEQ path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_SEQ
+
+-- t07 --
+[1;32mPASS[0m T07: exit status 1 (non-zero, as required)
+[1;32mPASS[0m T07 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+[1;32mPASS[0m T07 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T07):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+-- t08 --
+[1;32mPASS[0m T08: exit status 1 (non-zero, as required)
+[1;32mPASS[0m T08 code E_AB_CORRUPT: found "code=E_AB_CORRUPT"
+[1;32mPASS[0m T08 loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (T08):
+        [ARGUS-AB] stage=meta event=corrupt detail="copy A valid, copy B valid" code=E_AB_CORRUPT path=\ARGUS\AB.META
+        [ARGUS-AB] stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT
+
+
+[1;31mAB.META format and read rules (T01-T08): FAILED[0m
+
+[1m=== power-cut matrix (W0-W8) ===[0m
+[1m[powercut][0m the power-cut matrix, W0-W8
+[1m[powercut][0m building the step-driver loader (--cfg argus_test_ab_commit)
+[1;32mPASS[0m W0a: copy A is CRC-invalid before the boot
+[1;32mPASS[0m W0a recovery, no guessed boot
+[1;32mPASS[0m W0a names both copies
+[1;32mPASS[0m W0a loaded no kernel: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m W0b VM cut at the write boundary: exit status 0
+[1;32mPASS[0m W0b copy A was durable: found "stage=bootstrap event=copy_written copy=A"
+[1;32mPASS[0m W0b boot continues from copy A
+[1;32mPASS[0m W0b copy B absent
+[1;32mPASS[0m W0b booted normally: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m W1a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W1a torn copy B reported
+[1;32mPASS[0m W1a previous record used
+[1;32mPASS[0m W1a no candidate
+[1;32mPASS[0m W1a stable slot booted: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m W1b VM cut after the write was flushed: exit status 0
+[1;32mPASS[0m W1b the write reached the medium: found "stage=commit event=flushed step=W1"
+[1;32mPASS[0m W1b state as read from media
+[1;32mPASS[0m W1b booted a kernel either way
+[1;32mPASS[0m W2a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W2a torn copy reported
+[1;32mPASS[0m W2a attempt not durable
+[1;32mPASS[0m W2a candidate still READY
+[1;32mPASS[0m W2b VM cut at the write boundary: exit status 0
+[1;32mPASS[0m W2b reached W2: found "stage=commit event=begin step=W2"
+[1;32mPASS[0m W2b attempt 1 was durable
+[1;32mPASS[0m W3a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W3a torn copy A reported
+[1;32mPASS[0m W3a only the last commit lost
+[1;32mPASS[0m W3b VM cut at the write boundary: exit status 0
+[1;33m[powercut][0m w3b: the firmware never launched the loader (no BdsDxe hand-over, no loader banner) — retrying the boot once
+[1;32mPASS[0m W3b attempt 2 was durable
+[1;32mPASS[0m W4 VM cut at the write boundary: exit status 0
+[1;33m[powercut][0m w4: the firmware never launched the loader (no BdsDxe hand-over, no loader banner) — retrying the boot once
+[1;32mPASS[0m W4 rollback, not a fourth attempt
+[1;32mPASS[0m W5a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W5a rollback repeated identically
+[1;32mPASS[0m W5a exhaustion decided again
+[1;32mPASS[0m W5b VM cut after the commit: exit status 0
+[1;32mPASS[0m W5b the transition was on the wire: found "to=ROLLBACK trigger=exhausted"
+[1;32mPASS[0m W5b rollback durable, stable slot boots
+[1;32mPASS[0m W5b booted the stable slot: found "[ARGUS-LOADER] stage=handoff event=jump"
+[1;32mPASS[0m W6a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W6a promotion re-derived and re-committed
+[1;32mPASS[0m W6a promotion succeeded
+[1;32mPASS[0m W6b VM cut after the commit: exit status 0
+[1;32mPASS[0m W6b the promotion was on the wire: found "stage=promote event=ok"
+[1;32mPASS[0m W6b new default slot, journal set
+[1;32mPASS[0m W6b floor raised from the journal
+[1;32mPASS[0m W7a VM cut between the floor copies: exit status 0
+[1;32mPASS[0m W7a copy 2 written, copy 1 old
+[1;32mPASS[0m W7a the flushed copy already carries the raise
+[1;32mPASS[0m W7a: both floor copies carry floor=2 (copy 1: seq=44 floor=2; copy 2: seq=44 floor=2)
+[1;32mPASS[0m W7b: copy 2 is CRC-invalid before the boot
+[1;32mPASS[0m W7b floor raised from copy 1
+[1;32mPASS[0m W8a: copy B is CRC-invalid before the boot
+[1;32mPASS[0m W8a journal still set, floor already there
+[1;32mPASS[0m W8a: both floor copies carry floor=2 (copy 1: seq=43 floor=2; copy 2: seq=43 floor=2)
+[1;32mPASS[0m W8b VM cut after the clear: exit status 0
+[1;32mPASS[0m W8b the clear was on the wire: found "stage=floor event=pending_cleared"
+[1;32mPASS[0m W8b nothing left pending
+[1;32mPASS[0m W8b normal boot: found "[ARGUS-LOADER] stage=handoff event=jump"
+
+[1m[powercut][0m matrix written to /opt/argus-test/powercut/matrix.md
+
+[1;32mpower-cut matrix (W0-W8): PASSED[0m
+
+[1m=== firmware matrix ===[0m
+[1m[firmware-matrix] 2026-12-20T15:02:08Z[0m
+case                         drive    firmware                 sfs  loader kernel  status
+  plain-virtio                 if=virtio  OVMF_CODE_4M.fd        sfs=no  loader=no  kernel=no  exit=1
+  plain-ide                    if=ide     OVMF_CODE_4M.fd        sfs=no  loader=no  kernel=no  exit=1
+  plain-nvme                   if=nvme    OVMF_CODE_4M.fd        sfs=no  loader=no  kernel=no  exit=1
+  plain-sata                   n/a      -                        -   -   -   not-run: QEMU has no if=sata
+  secureboot-virtio            if=virtio  OVMF_CODE_4M.ms.fd     sfs=no  loader=no  kernel=no  exit=1
+
+[firmware-matrix] table: /home/team/shared/argus/artifacts/firmware-matrix.txt
+[firmware-matrix] logs:  /home/team/shared/argus/artifacts/firmware-matrix/
+[1;31mFAIL[0m virtio: SimpleFileSystem NOT found
+  note: secure-boot firmware refused the unsigned loader, as expected
+        (signing and key enrolment are Phase I slice 2)
+
+[1;31mfirmware-matrix: FAILED[0m
+
+[1m=== boot screens (screendump) ===[0m
+[1m[screens][0m booting boot-default (waiting for "stage=halt event=boot_proven")
+[1;32mPASS[0m boot-1920x1080.png is 1920x1080, the mode the loader reported (stride 1920)
+[1;32mPASS[0m IHDR bytes in boot-1920x1080.png read back as 1920x1080
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
+        [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
+        [ARGUS-KERNEL] stage=screen result=READY width=1920 height=1080 stride=1920
+[1m[screens][0m booting boot-low (waiting for "stage=halt event=boot_proven")
+[1;32mPASS[0m boot-640x480.png is 640x480, the mode the loader reported (stride 640)
+[1;32mPASS[0m IHDR bytes in boot-640x480.png read back as 640x480
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=screen-cfg event=present path=\ARGUS\SCREEN.CFG bytes=8 requested=640x480
+        [ARGUS-LOADER] stage=gop event=hint source=esp_file path=\ARGUS\SCREEN.CFG requested=640x480
+        [ARGUS-LOADER] stage=gop event=selected mode=1 base=0x80000000 resolution=640x480 stride=640 format=BGRx8 bytes_per_row=2560 size=0x12c000
+[1m[screens][0m booting refusal-missing-manifest (waiting for "code=E_MANIFEST_ABSENT")
+[1;32mPASS[0m refusal-missing-manifest-1920x1080.png is 1920x1080, the mode the loader reported (stride 1920)
+[1;32mPASS[0m IHDR bytes in refusal-missing-manifest-1920x1080.png read back as 1920x1080
+      from the serial log:
+        [ARGUS-LOADER] stage=gop event=present mode=0 max_mode=30 base=0x80000000 size=0x3e8000 resolution=1280x800 stride=1280 format=BGRx8
+        [ARGUS-LOADER] stage=gop event=selected mode=22 base=0x80000000 resolution=1920x1080 stride=1920 format=BGRx8 bytes_per_row=7680 size=0x7e9000
+        [ARGUS-LOADER] stage=screen result=READY width=1920 height=1080 stride=1920
+
+[1;32m[screens] PASSED[0m — three PNGs in /home/team/shared/argus/artifacts/screens
+      -rw-r--r-- 1 root team 137605 Dec 20 15:04 /home/team/shared/argus/artifacts/screens/boot-1920x1080.png
+      -rw-r--r-- 1 root team   6947 Dec 20 15:04 /home/team/shared/argus/artifacts/screens/boot-640x480.png
+      -rw-r--r-- 1 root team  99281 Dec  6 12:55 /home/team/shared/argus/artifacts/screens/bootmenu-ember-1366x768.png
+      -rw-r--r-- 1 root team 150766 Dec  4 17:16 /home/team/shared/argus/artifacts/screens/bootmenu-ember-1920x1080.png
+      -rw-r--r-- 1 root team  13378 Dec 20  2026 /home/team/shared/argus/artifacts/screens/refusal-missing-manifest-1920x1080.png
+
+[1m=== boot manager screen (default mode) ===[0m
+[1m[bootmenu][0m booting with no \ARGUS\BOOTMENU.CFG — the default boot
+[1;32mPASS[0m bootmenu-ember-1920x1080.png is 1920x1080, the canvas the loader reported
+[1;32mPASS[0m serial log has "stage=bootinfo event=sealed"
+[1;32mPASS[0m serial log has "stage=exit-boot-services result=EFI_SUCCESS"
+[1;32mPASS[0m serial log has "stage=handoff event=jump"
+[1;32mPASS[0m serial log has "stage=bootmenu event=hold"
+
+[1m[bootmenu][0m screenshot: /home/team/shared/argus/artifacts/screens/bootmenu-ember-1920x1080.png
+
+[1m=== boot manager screen (1366x768) ===[0m
+[1m[bootmenu][0m asking the firmware for 1366x768 through \ARGUS\SCREEN.CFG
+[1m[bootmenu][0m booting with no \ARGUS\BOOTMENU.CFG — the default boot
+[1;32mPASS[0m bootmenu-ember-1366x768.png is 1366x768, the canvas the loader reported
+[1;32mPASS[0m serial log has "stage=bootinfo event=sealed"
+[1;32mPASS[0m serial log has "stage=exit-boot-services result=EFI_SUCCESS"
+[1;32mPASS[0m serial log has "stage=handoff event=jump"
+[1;32mPASS[0m serial log has "stage=bootmenu event=hold"
+
+[1m[bootmenu][0m screenshot: /home/team/shared/argus/artifacts/screens/bootmenu-ember-1366x768.png
+
+[1m[run-all] summary[0m
+  PASS  protocol GUIDs  (0s)
+  PASS  build  (20s)
+  PASS  boot (positive)  (45s)
+  PASS  crypto known-answer tests  (1s)
+  FAIL  manifest security chain (negative)  (949s)
+  FAIL  corrupted ELF kernels  (317s)
+  FAIL  broken kernel exit status  (91s)
+  PASS  BootInfo checksum refusal  (48s)
+  FAIL  A/B metadata format and read rules (T01-T08)  (363s)
+  PASS  power-cut matrix (W0-W8)  (877s)
+  FAIL  firmware matrix  (135s)
+  PASS  boot screens (screendump)  (24s)
+  PASS  boot manager screen (default mode)  (14s)
+  PASS  boot manager screen (1366x768)  (9s)
+  total 48m 13s
+
+[1;31m[run-all] FAILED[0m — see the logs above and artifacts/
