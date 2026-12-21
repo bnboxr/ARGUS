@@ -32,6 +32,8 @@ use core::ptr::null_mut;
 use argus_security::abmeta;
 use argus_security::confirm;
 use argus_security::floor::{self, CopyState, FloorRecord, FILE_SIZE};
+use argus_security::keyrev::{self, RevocationSet, Status};
+use argus_security::keys::{self, Keyring};
 use argus_security::manifest::{Manifest, SLOT_A};
 use argus_security::rsa::{self, PublicKey};
 use argus_security::sha256;
@@ -93,15 +95,46 @@ pub const BOOT_SLOT: u8 = SLOT_A;
 /// and the config is a few hundred; 64 KiB is generous and bounded.
 const MAX_SMALL_FILE: usize = 64 * 1024;
 
-/// The public key the loader trusts, compiled into the image.
+/// The keys the loader trusts, compiled into the image: the Phase I keyring
+/// (`spec/boot-key-revocation-v1.md` §2, `security/src/keys.rs`).
 ///
-/// **This is the test key.** It is committed to the repository along with its
-/// private half. See `test_key.rs` and `keys/test/README.md`; the owner has not
-/// chosen the real trust root yet (`boot-trust-model-v1.md` §5).
-const MANIFEST_KEY: PublicKey = PublicKey {
-    n: test_key::TEST_MANIFEST_PUBKEY_N,
-    e: test_key::TEST_MANIFEST_PUBKEY_E,
-};
+/// **These are all test keys.** Their private halves are committed to the
+/// repository. See `test_key.rs` and `keys/test/README.md`; the owner has not
+/// chosen the real trust root yet (`boot-trust-model-v1.md` §5). K2 is not in
+/// the ring: nothing verifies a K2 signature in Phase I.
+///
+/// The ring only *narrows*: a revocation list can refuse one of these keys and
+/// can never enrol another. A new key means a newly built loader signed with K1
+/// (§7.1).
+const KEYRING: Keyring = Keyring::empty()
+    .add(
+        keys::ROLE_K3,
+        PublicKey {
+            n: test_key::TEST_MANIFEST_PUBKEY_N,
+            e: test_key::TEST_MANIFEST_PUBKEY_E,
+        },
+    )
+    .add(
+        keys::ROLE_K1,
+        PublicKey {
+            n: test_key::TEST_K1_PUBKEY_N,
+            e: test_key::TEST_K1_PUBKEY_E,
+        },
+    )
+    .add(
+        keys::ROLE_K5,
+        PublicKey {
+            n: test_key::TEST_K5_PUBKEY_N,
+            e: test_key::TEST_K5_PUBKEY_E,
+        },
+    );
+
+/// The `key_id` of the compiled K5 (recovery) test key, for the recovery check.
+const K5_KEY_ID: [u8; 16] = test_key::TEST_K5_KEY_ID;
+
+/// The signed key-revocation list (`spec/boot-key-revocation-v1.md` §4).
+/// **Never written by the loader** — only the install tool writes it.
+pub const KEYREV_PATH: &str = "\\ARGUS\\KEYREV.MF";
 
 /// A refusal: which stage refused and which named code it used.
 #[derive(Clone, Copy)]
@@ -443,7 +476,21 @@ pub fn enforce_manifest(
     // reported as such. A manifest that claims *our* key id but carries a
     // signature made with another key falls through to the signature check and
     // is refused as E_SIG_INVALID, which is the interesting case.
-    let expected_id = MANIFEST_KEY.key_id();
+    // A manifest is signed by K3 and by nothing else: the keyring is consulted
+    // for the manifest's `key_id` **in the K3 role**, so a key compiled for K1
+    // or K5 cannot sign a manifest (`spec/boot-key-revocation-v1.md` §2: the
+    // role is validated, the identity is the id).
+    let k3 = match KEYRING.get(0) {
+        Some(e) => e,
+        None => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_KEY_UNKNOWN detail=\"the keyring has no K3 key\""
+            );
+            return Err(refuse("E_KEY_UNKNOWN"));
+        }
+    };
+    let expected_id = k3.key_id();
     // Defence in depth: the id is derived from the modulus, and the committed
     // constant is the same value checked by `tests/crypto-kat.sh`. If the two
     // ever disagree, something replaced the key without replacing the id.
@@ -454,18 +501,24 @@ pub fn enforce_manifest(
         Hex(&test_key::TEST_MANIFEST_KEY_ID),
         (expected_id == test_key::TEST_MANIFEST_KEY_ID) as u8
     );
-    if manifest.key_id != expected_id {
-        let _ = writeln!(
-            ser,
-            "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_KEY_UNKNOWN detail=\"key_id does not match the embedded key\" key_id={} expected={}",
-            Hex(&manifest.key_id),
-            Hex(&expected_id)
-        );
-        return Err(refuse("E_KEY_UNKNOWN"));
-    }
+    let manifest_key = match KEYRING.lookup_role(&manifest.key_id, keys::ROLE_K3) {
+        Some(e) => e.key,
+        None => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=manifest result=REFUSED code=E_KEY_UNKNOWN detail=\"key_id is not a K3 key in the embedded keyring\" key_id={} expected={}",
+                Hex(&manifest.key_id),
+                Hex(&expected_id)
+            );
+            return Err(refuse("E_KEY_UNKNOWN"));
+        }
+    };
 
-    match rsa::verify_pkcs1v15_sha256(&MANIFEST_KEY, &manifest.signing_digest(), &manifest.signature)
-    {
+    match rsa::verify_pkcs1v15_sha256(
+        &manifest_key,
+        &manifest.signing_digest(),
+        &manifest.signature,
+    ) {
         Ok(()) => {
             let _ = writeln!(
                 ser,
@@ -533,6 +586,10 @@ pub struct BootState {
     pub floor: FloorRecord,
     /// `true` when the floor file was actually present on the volume.
     pub floor_present: bool,
+    /// `max(floor_file, AB.META.pending_floor)`, the `effective_floor` of
+    /// `spec/boot-key-revocation-v1.md` §5. The revocation list is evaluated
+    /// against this value and nothing else.
+    pub effective_floor: u64,
 }
 
 /// Read the floor and refuse a rollback.
@@ -630,7 +687,287 @@ pub fn enforce_rollback(
     Ok(BootState {
         floor: floor_record.0,
         floor_present: floor_record.1,
+        effective_floor: effective,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Key revocation (`spec/boot-key-revocation-v1.md`)
+// ---------------------------------------------------------------------------
+
+/// Read `\ARGUS\KEYREV.MF`, validate its two copies independently and keep the
+/// one with the higher `rev_seq` (§4.3).
+///
+/// **Fail-open, deliberately** (§4.4): a missing, torn or invalid list never
+/// stops the boot; it means revocations are lost, and the log says
+/// `event=not_applied` in the invalid case so nobody can read "invalid" as
+/// "refused". The loader never writes this file.
+pub fn read_keyrev(bs: &BootServices, sfs: *mut SimpleFileSystem, ser: &mut Serial) -> RevocationSet {
+    let (buf, len) = match read_file(bs, sfs, KEYREV_PATH, MAX_SMALL_FILE) {
+        Ok(v) => v,
+        Err(reason) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=absent entries=0 detail=\"no key revocation list\" reason={}",
+                reason
+            );
+            return RevocationSet::absent();
+        }
+    };
+    // SAFETY: `read_file` returned a pool buffer of exactly `len` initialised
+    // bytes that stays valid until ExitBootServices.
+    let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
+
+    let copy = |which: usize| -> &[u8] {
+        let start = which * keyrev::COPY_SIZE;
+        if bytes.len() <= start {
+            &[]
+        } else {
+            let end = (start + keyrev::COPY_SIZE).min(bytes.len());
+            &bytes[start..end]
+        }
+    };
+
+    let a = keyrev::verify(copy(0), &KEYRING);
+    let b = keyrev::verify(copy(1), &KEYRING);
+
+    let chosen = match (a, b) {
+        (Ok(ma), Ok(mb)) => {
+            // Both copies valid: the higher `rev_seq` wins; a tie keeps A.
+            let (kept, other) = if ma.rev_seq >= mb.rev_seq {
+                ((ma, "A"), mb)
+            } else {
+                ((mb, "B"), ma)
+            };
+            if other.rev_seq != kept.0.rev_seq {
+                let _ = writeln!(
+                    ser,
+                    "[ARGUS-LOADER] stage=keyrev event=copy_seq copy=other rev_seq={} kept={} kept_rev_seq={}",
+                    other.rev_seq, kept.1, kept.0.rev_seq
+                );
+            }
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=read copy={} rev_seq={} entries={} issued_counter={} signer={} signer_key_id={}",
+                kept.1,
+                kept.0.rev_seq,
+                kept.0.entry_count,
+                kept.0.issued_counter,
+                keys::role_name(kept.0.signer_role),
+                Hex(&kept.0.signer_key_id)
+            );
+            kept.0
+        }
+        (Ok(ma), Err(eb)) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code={} detail=\"{}\"",
+                eb.code(),
+                eb.detail()
+            );
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=copy_torn copy=B kept=A rev_seq={} entries={}",
+                ma.rev_seq, ma.entry_count
+            );
+            ma
+        }
+        (Err(ea), Ok(mb)) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code={} detail=\"{}\"",
+                ea.code(),
+                ea.detail()
+            );
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=copy_torn copy=A kept=B rev_seq={} entries={}",
+                mb.rev_seq, mb.entry_count
+            );
+            mb
+        }
+        (Err(ea), Err(eb)) => {
+            // Neither copy valid: fail open, and say so in two separate events.
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code={} detail=\"{}\"",
+                ea.code(),
+                ea.detail()
+            );
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code={} detail=\"{}\"",
+                eb.code(),
+                eb.detail()
+            );
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail=\"no valid copy; the boot continues with no revocations applied\""
+            );
+            return RevocationSet::absent();
+        }
+    };
+
+    let _ = writeln!(
+        ser,
+        "[ARGUS-LOADER] stage=keyrev event=applied rev_seq={} entries={} detail=\"the list is read; entries bite at their effective floor\"",
+        chosen.rev_seq, chosen.entry_count
+    );
+    RevocationSet::from_list(&chosen)
+}
+
+/// Refuse a slot whose manifest was signed with a key revoked at this floor
+/// (§5, §6). Called between `enforce_rollback` and the kernel read.
+///
+/// `path` is `slot` or `recovery` — the same function on both paths, so the
+/// recovery image can never be exempt from the list.
+pub fn enforce_keyrev(
+    manifest: &Manifest,
+    path: &'static str,
+    boot_state: &BootState,
+    revocations: &RevocationSet,
+    ser: &mut Serial,
+) -> Result<(), Refusal> {
+    let floor = boot_state.effective_floor;
+    let slot = slot_name(manifest.slot);
+    match revocations.lookup(&manifest.key_id, floor) {
+        Status::Absent => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=ok path={} slot={} key_id={} floor={}",
+                path,
+                slot,
+                Hex(&manifest.key_id),
+                floor
+            );
+            Ok(())
+        }
+        Status::Pending { role, effective } => {
+            // Inert until the confirmed floor reaches it (§5). It does not bite.
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=entry path={} slot={} role={} key_id={} effective={} floor={} state=pending",
+                path,
+                slot,
+                keys::role_name(role),
+                Hex(&manifest.key_id),
+                effective,
+                floor
+            );
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=ok path={} slot={} key_id={} floor={}",
+                path,
+                slot,
+                Hex(&manifest.key_id),
+                floor
+            );
+            Ok(())
+        }
+        Status::Active { role, effective } => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path={} slot={} key_id={} role={} effective={} floor={} state=active",
+                path,
+                slot,
+                Hex(&manifest.key_id),
+                keys::role_name(role),
+                effective,
+                floor
+            );
+            Err(Refusal {
+                stage: "keyrev",
+                code: "E_KEY_REVOKED",
+            })
+        }
+    }
+}
+
+/// The recovery path's own check: is the K5 recovery key revoked at this floor?
+///
+/// Phase I has no recovery image loader yet (`boot-ab-v1.md` §5 recovery,
+/// slice 3b); what exists is the transition into RECOVERY. The list applies to
+/// the recovery key there exactly as it does to a slot, so an active K5 entry
+/// makes the recovery path unavailable and leaves the K1 authorisation as the
+/// only way out (§6, `DECISION-anti-rollback-escape.md`).
+pub fn enforce_recovery_key(
+    revocations: &RevocationSet,
+    effective_floor: u64,
+    ser: &mut Serial,
+) -> Result<(), Refusal> {
+    match revocations.lookup(&K5_KEY_ID, effective_floor) {
+        Status::Absent => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=ok path=recovery key_id={} floor={}",
+                Hex(&K5_KEY_ID),
+                effective_floor
+            );
+            Ok(())
+        }
+        Status::Pending { role, effective } => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=entry path=recovery role={} key_id={} effective={} floor={} state=pending",
+                keys::role_name(role),
+                Hex(&K5_KEY_ID),
+                effective,
+                effective_floor
+            );
+            Ok(())
+        }
+        Status::Active { role, effective } => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=recovery key_id={} role={} effective={} floor={} state=active detail=\"the recovery key is revoked; recovery is unavailable\"",
+                Hex(&K5_KEY_ID),
+                keys::role_name(role),
+                effective,
+                effective_floor
+            );
+            Err(Refusal {
+                stage: "keyrev",
+                code: "E_KEY_REVOKED",
+            })
+        }
+    }
+}
+
+/// The floor value alone, for the recovery path where there is no manifest to
+/// run `enforce_rollback` against. Absent or corrupt means 0: with no valid
+/// floor file nothing can be active, which is the fail-open direction the list
+/// itself takes.
+pub fn floor_for_recovery(bs: &BootServices, sfs: *mut SimpleFileSystem, ser: &mut Serial) -> u64 {
+    match read_file(bs, sfs, FLOOR_PATH, MAX_SMALL_FILE) {
+        Ok((buf, len)) => {
+            // SAFETY: pool buffer of `len` initialised bytes.
+            let bytes = unsafe { core::slice::from_raw_parts(buf, len) };
+            match floor::parse_floor_file(bytes) {
+                CopyState::Valid(r) => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-LOADER] stage=keyrev event=floor path=recovery floor={} path_file={}",
+                        r.floor, FLOOR_PATH
+                    );
+                    r.floor
+                }
+                _ => {
+                    let _ = writeln!(
+                        ser,
+                        "[ARGUS-LOADER] stage=keyrev event=floor path=recovery floor=0 detail=\"no valid floor record for the recovery path\""
+                    );
+                    0
+                }
+            }
+        }
+        Err(_) => {
+            let _ = writeln!(
+                ser,
+                "[ARGUS-LOADER] stage=keyrev event=floor path=recovery floor=0 detail=\"no floor file for the recovery path\""
+            );
+            0
+        }
+    }
 }
 
 /// Persist nothing, and say so.

@@ -1,0 +1,186 @@
+[1m[keyrev-tests] 2026-12-21T18:31:09Z[0m
+[keyrev-tests] K3(key_id)=a6f3c213903d4febbf9ef2d132a05659 K1=3dcf530a768e4eeaa58abc7044b1add4 K5=aeddd91c0d170f0f66bcad1455c99eaf
+
+[1m-- K01  no KEYREV.MF -> event=absent, boot normal[0m
+[1;32mPASS[0m K01: exit status 0
+[1;32mPASS[0m K01: list absent, reported: found "[ARGUS-LOADER] stage=keyrev event=absent entries=0"
+[1;32mPASS[0m K01: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K01):
+        [ARGUS-LOADER] stage=keyrev event=absent entries=0 detail="no key revocation list" reason=not_found
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K02  valid list revoking K5, slot is signed by K3 -> event=ok slot=A, boot normal[0m
+[1;32mPASS[0m K02: exit status 0
+[1;32mPASS[0m K02: list read: found "[ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1"
+[1;32mPASS[0m K02: slot key not revoked: found "[ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659"
+[1;32mPASS[0m K02: no revocation refusal: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K02: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K02):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K3 signer_key_id=a6f3c213903d4febbf9ef2d132a05659
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K03  active entry on K3 signed by K1 -> E_KEY_REVOKED, no kernel read[0m
+[1;32mPASS[0m K03: exit status 1 (non-zero, as required)
+[1;32mPASS[0m K03: slot A refused with E_KEY_REVOKED: found "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659"
+[1;32mPASS[0m K03: entry active at floor: found "state=active"
+[1;32mPASS[0m K03: effective and floor reported: found "effective=1 floor=1"
+[1;32mPASS[0m K03: kernel never read: "stage=kernel-read" correctly absent
+[1;32mPASS[0m K03: kernel never ran: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+[1;32mPASS[0m K03: refusal carried to the handoff: found "[ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KEY_REVOKED"
+      evidence (K03):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K1 signer_key_id=3dcf530a768e4eeaa58abc7044b1add4
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 role=K3 effective=1 floor=1 state=active
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KEY_REVOKED
+
+[1m-- K04  entry effective=5 above floor=1 -> state=pending, boot normal[0m
+[1;32mPASS[0m K04: exit status 0
+[1;32mPASS[0m K04: entry pending: found "[ARGUS-LOADER] stage=keyrev event=entry path=slot slot=A role=K3 key_id=a6f3c213903d4febbf9ef2d132a05659 effective=5 floor=1 state=pending"
+[1;32mPASS[0m K04: pending entry does not bite: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K04: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K04):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K1 signer_key_id=3dcf530a768e4eeaa58abc7044b1add4
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev event=entry path=slot slot=A role=K3 key_id=a6f3c213903d4febbf9ef2d132a05659 effective=5 floor=1 state=pending
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K05  revocation driven by the floor: boot 1 pending, boot 3 active + E_KEY_REVOKED[0m
+[1;32mPASS[0m K05 boot 1: exit status 0
+[1;32mPASS[0m K05 boot 1: pending at floor 1: found "[ARGUS-LOADER] stage=keyrev event=entry path=slot slot=B role=K3 key_id=a6f3c213903d4febbf9ef2d132a05659 effective=2 floor=1 state=pending"
+[1;32mPASS[0m K05 boot 1: the kernel confirmed the candidate: found "[ARGUS-KERNEL] stage=confirm event=written"
+[1;32mPASS[0m K05 boot 2: exit status 0
+[1;32mPASS[0m K05 boot 2: the confirmation promoted the candidate: found "[ARGUS-AB] stage=promote event=ok from=A to=B"
+[1;32mPASS[0m K05 boot 2: security_version 2 journalled in pending_floor: found "pending_floor=2"
+[1;32mPASS[0m K05 boot 2: still pending — the floor had not moved yet: found "state=pending"
+[1;32mPASS[0m K05 boot 3: exit status 1 (non-zero, as required)
+[1;32mPASS[0m K05 boot 3: active at floor 2, slot B refused: found "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=B key_id=a6f3c213903d4febbf9ef2d132a05659 role=K3 effective=2 floor=2 state=active"
+[1;32mPASS[0m K05 boot 3: kernel never read: "stage=kernel-read" correctly absent
+[1;32mPASS[0m K05 boot 3: kernel never ran: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (K05 boot 1 (pending)):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K1 signer_key_id=3dcf530a768e4eeaa58abc7044b1add4
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev event=entry path=slot slot=B role=K3 key_id=a6f3c213903d4febbf9ef2d132a05659 effective=2 floor=1 state=pending
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=B key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+      evidence (K05 boot 3 (active)):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K1 signer_key_id=3dcf530a768e4eeaa58abc7044b1add4
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=B key_id=a6f3c213903d4febbf9ef2d132a05659 role=K3 effective=2 floor=2 state=active
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KEY_REVOKED
+
+[1m-- K06  broken signature in both copies -> E_KEYREV_INVALID + not_applied, boot normal[0m
+[1;32mPASS[0m K06: exit status 0
+[1;32mPASS[0m K06: copy A invalid (signature): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_INVALID"
+[1;32mPASS[0m K06: copy B invalid (signature): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_INVALID"
+[1;32mPASS[0m K06: not_applied is mandatory: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K06: an invalid list revokes nothing: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K06: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K06):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_INVALID detail="signature does not verify"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_INVALID detail="signature does not verify"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K07  copy A torn, copy B valid -> copy_torn kept=B, revocation applied[0m
+[1;32mPASS[0m K07: exit status 1 (non-zero, as required)
+[1;32mPASS[0m K07: copy A invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K07: copy A torn, B kept: found "[ARGUS-LOADER] stage=keyrev event=copy_torn copy=A kept=B rev_seq=2 entries=1"
+[1;32mPASS[0m K07: the kept copy's revocation bites: found "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659"
+[1;32mPASS[0m K07: kernel never ran: "[ARGUS-KERNEL] stage=entry event=banner" correctly absent
+      evidence (K07):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="magic is not ARGUSKR\0"
+        [ARGUS-LOADER] stage=keyrev event=copy_torn copy=A kept=B rev_seq=2 entries=1
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 role=K3 effective=1 floor=1 state=active
+
+[1m-- K08  both copies invalid (magic present) -> fail-open, not_applied, boot normal[0m
+[1;32mPASS[0m K08: exit status 0
+[1;32mPASS[0m K08: copy A invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K08: copy B invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K08: not_applied is mandatory: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K08: nothing was revoked: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K08: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K08):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="entry_count is over 8"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT detail="entry_count is over 8"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K09  active K5 entry on the recovery path -> E_KEY_REVOKED path=recovery (test-key case)[0m
+[1;32mPASS[0m K09a: exit status 1 (non-zero, as required)
+[1;32mPASS[0m K09a: the loader is on the recovery path: found "to=RECOVERY trigger=metadata_refused"
+[1;32mPASS[0m K09a: no list, recovery key not revoked: found "[ARGUS-LOADER] stage=keyrev event=ok path=recovery"
+[1;32mPASS[0m K09a: no revocation: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K09b: exit status 1 (non-zero, as required)
+[1;32mPASS[0m K09b: the loader is on the recovery path: found "to=RECOVERY trigger=metadata_refused"
+[1;32mPASS[0m K09b: active K5 entry refuses the recovery path: found "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=recovery key_id=aeddd91c0d170f0f66bcad1455c99eaf role=K5 effective=1 floor=1 state=active"
+[1;32mPASS[0m K09b: recovery unavailable: found "reason=recovery_key_revoked code=E_KEY_REVOKED"
+      evidence (K09b):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=2 entries=1 issued_counter=1 signer=K3 signer_key_id=a6f3c213903d4febbf9ef2d132a05659
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=2 entries=1 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev event=floor path=recovery floor=1 path_file=\ARGUS\FLOOR
+        [ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=recovery key_id=aeddd91c0d170f0f66bcad1455c99eaf role=K5 effective=1 floor=1 state=active detail="the recovery key is revoked; recovery is unavailable"
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=recovery_key_revoked code=E_KEY_REVOKED
+        [ARGUS-LOADER] stage=handoff result=REFUSED reason=metadata_refused code=E_AB_CORRUPT
+
+[1m-- K10  role=1, role=2, duplicate, self-revocation -> whole file invalid, not_applied[0m
+[1;32mPASS[0m K10 role1: exit status 0
+[1;32mPASS[0m K10 role1: invalid (E_KEYREV_FORMAT): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 role1: both copies invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 role1: not_applied: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K10 role1: nothing applied: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K10 role1: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K10 role1):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="entry role is not K3 or K5"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT detail="entry role is not K3 or K5"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+[1;32mPASS[0m K10 role2: exit status 0
+[1;32mPASS[0m K10 role2: invalid (E_KEYREV_FORMAT): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 role2: both copies invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 role2: not_applied: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K10 role2: nothing applied: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K10 role2: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K10 role2):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="entry role is not K3 or K5"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT detail="entry role is not K3 or K5"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+[1;32mPASS[0m K10 duplicate: exit status 0
+[1;32mPASS[0m K10 duplicate: invalid (E_KEYREV_FORMAT): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 duplicate: both copies invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 duplicate: not_applied: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K10 duplicate: nothing applied: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K10 duplicate: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K10 duplicate):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="the same key_id appears twice"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT detail="the same key_id appears twice"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+[1;32mPASS[0m K10 self: exit status 0
+[1;32mPASS[0m K10 self: invalid (E_KEYREV_FORMAT): found "[ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 self: both copies invalid: found "[ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT"
+[1;32mPASS[0m K10 self: not_applied: found "[ARGUS-LOADER] stage=keyrev event=not_applied entries=0"
+[1;32mPASS[0m K10 self: nothing applied: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K10 self: boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K10 self):
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=A code=E_KEYREV_FORMAT detail="an entry revokes its own signer"
+        [ARGUS-LOADER] stage=keyrev event=invalid copy=B code=E_KEYREV_FORMAT detail="an entry revokes its own signer"
+        [ARGUS-LOADER] stage=keyrev event=not_applied entries=0 detail="no valid copy; the boot continues with no revocations applied"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1m-- K11  old list restored after activation -> boot passes (§9.2 limit, not a security property)[0m
+[1;32mPASS[0m K11 boot 1 (old list): exit status 0
+[1;32mPASS[0m K11 boot 1: empty list read, nothing revoked: found "[ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=1 entries=0"
+[1;32mPASS[0m K11 boot 2 (activated list): exit status 1 (non-zero, as required)
+[1;32mPASS[0m K11 boot 2: the revocation bites: found "[ARGUS-LOADER] stage=keyrev result=REFUSED code=E_KEY_REVOKED path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659"
+[1;32mPASS[0m K11 boot 3 (old list restored): exit status 0
+[1;32mPASS[0m K11 boot 3: the old list is used again: found "[ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=1 entries=0"
+[1;32mPASS[0m K11 boot 3: the boot passes — the declared §9.2 limit: "E_KEY_REVOKED" correctly absent
+[1;32mPASS[0m K11 boot 3: kernel ran, boot normal: found "[ARGUS-KERNEL] stage=entry event=banner"
+      evidence (K11 boot 3):
+        [ARGUS-LOADER] stage=keyrev event=read copy=A rev_seq=1 entries=0 issued_counter=1 signer=K3 signer_key_id=a6f3c213903d4febbf9ef2d132a05659
+        [ARGUS-LOADER] stage=keyrev event=applied rev_seq=1 entries=0 detail="the list is read; entries bite at their effective floor"
+        [ARGUS-LOADER] stage=keyrev event=ok path=slot slot=A key_id=a6f3c213903d4febbf9ef2d132a05659 floor=1
+
+[1;32mkeyrev-tests: PASSED[0m

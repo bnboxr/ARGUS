@@ -4,6 +4,8 @@ Author: security architect · 2026-12-06 · specificație, fără cod.
 Status: **ipoteză de lucru a echipei**, nu ratificată de proprietar.
 Extinde `boot-trust-model-v1.md` §5, care numește `KEYREV.MF` într-o singură frază și trimite aici pentru tabelul de autoritate, și se sprijină pe `boot-ab-v1.md` §8 (floor-ul urcă numai pe confirmare scrisă de kernel) și pe `DECISION-anti-rollback-escape.md`. Nu repetă ce este acolo. Revizuit 2026-12-08 și verificat în arbore la `5e3b239`; corecțiile față de textul din 2026-12-06 sunt marcate în loc.
 
+Revizuit 2026-12-20: deciziile proprietarului din §13 sunt închise, iar punctele 1–8 din §12 sunt implementate pe branch-ul `key-revocation`.
+
 ## 0. Ce este derivat, ce este ales, ce nu acoperă
 
 **Derivat, obligatoriu:** contractul §3 cere „administrarea cheilor publice de încredere" și §10 cere testul „revocarea cheilor"; decizia proprietarului din 2026-11-08 (varianta C) fixează proprietarii K1/K2/K3 (utilizatorul) și K5 (ARGUS, ștergibilă de proprietar); `boot-trust-model-v1.md` §5 fixează deja numele fișierului și ideea de `key_id` + `effective security_version`; §3 al aceluiași document interzice legarea de mașină în Faza I.
@@ -296,8 +298,28 @@ K05 și K11 sunt cele două teste care contează: unul dovedește că revocarea 
 
 Niciunul dintre punctele 1–8 nu există azi: `security/src/` conține `abmeta.rs`, `bigint.rs`, `confirm.rs`, `crc32.rs`, `floor.rs`, `lib.rs`, `manifest.rs`, `rsa.rs`, `sha256.rs`, fără `keyrev.rs` sau `keys.rs`, iar `enforce_keyrev` are zero apariții în `*.rs` (verificat 2026-12-08).
 
-## 13. Ce rămâne deschis pentru proprietar
+**Stare 2026-12-20:** punctele 1–8 există pe branch-ul `key-revocation` — `security/src/keyrev.rs`, `security/src/keys.rs`, `read_keyrev`/`enforce_keyrev` în `bootloader/src/security.rs`, apelurile din `bootloader/src/main.rs` (slot și calea de recovery), subcomenzile `sign-manifest keyrev`, `dist/KEYREV.TEST.MF` generat de `build.sh`, `ARGUS_KEYREV` în `run.sh`, și `tests/keyrev-tests.sh` (K01–K11).
 
-1. Dacă acceptă formularea publică îngustă din §9.7 — revocarea nu e o apărare împotriva accesului fizic până în Faza V.
-2. Dacă vrea ecoul `key_id`/`keyrev_seq` în linia M1 (§8.3) — acum costă un format de confirmare v4 de 128 B cu propriile teste, deci recomandarea mea este să rămână pe listă, nu să intre în Faza I.
-3. Dacă `recovery_key = none` (varianta C, implicită pe mașina proprietarului) rămâne configurația de referință — atunci revocarea lui K5 este irelevantă pe acea mașină, iar autorizarea K1 este singura plasă.
+## 13. Decizii ale proprietarului (2026-12-20) — închise
+
+Toate cele trei întrebări deschise de până acum sunt **rezolvate**. Textul deciziilor
+este cel din brief-ul de implementare aprobat de proprietar; el este autoritatea
+pentru această secțiune.
+
+1. **Formularea publică îngustă din §9.7 — ACCEPTATĂ.** „ARGUS refuză să pornească o
+   imagine semnată cu o cheie revocată, cât timp fișierul de revocare de pe partiția
+   de boot este intact. Împotriva cuiva care poate scrie pe disc, revocarea este
+   detectabilă în jurnal, nu preventivă, până când pragul și contorul de revocare se
+   mută în TPM (Faza V)." Revocarea nu este o apărare împotriva accesului fizic în
+   Faza I. Această formulare este singura admisă în textul public.
+2. **Fără ecou `key_id`/`keyrev_seq` în confirmare — FĂRĂ v4.** Canalul de confirmare
+   rămâne `ArgusBootConfirm` v3, 96 de octeți, neschimbat. Ecoul opțional din §8.3
+   nu intră în Faza I.
+3. **Ordinea de implementare — felia de tastatură a Boot Manager-ului prima, apoi
+   revocarea cheilor.** Felia de tastatură s-a contopit (`d4f933d`, PR #2); această
+   felie este imediat următoare.
+4. **`recovery_key = none` (varianta C) rămâne configurația de referință.** Pe mașina
+   proprietarului revocarea lui K5 este deci irelevantă, iar autorizarea K1 este
+   singura plasă. Testele care exercită o imagine de recovery semnată cu K5 (K09)
+   rămân în suită ca teste cu chei de test, marcate ca atare; configurația de
+   referință este `none`.

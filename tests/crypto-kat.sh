@@ -141,4 +141,28 @@ else
     fail "key_id mismatch: loader has $IN_LOADER, key file has $ON_DISK"
 fi
 
+# --- 5. K1 and K5 test keys: modulus and key_id match the source -------
+# spec/boot-key-revocation-v1.md §2: when a K1 constant enters the build, its
+# modulus is compared with the key on disk, not only its id — an id that
+# matches does not prove which bytes would verify. K1 and K5 here are TEST
+# keys (private halves committed); the check is the same one K3 gets.
+printf '\n\033[1m-- K1 and K5 test key constants match keys/test\033[0m\n'
+for pair in "k1-key:TEST_K1" "k5-key:TEST_K5"; do
+    keyfile="${pair%%:*}"; sym="${pair##*:}"
+    MOD_ON_DISK="$("$SIGN" pubkey --key "$ROOT/keys/test/$keyfile.pem" 2>/dev/null | awk -F= '$1=="modulus"{print $2}')"
+    ID_ON_DISK="$("$SIGN" pubkey --key "$ROOT/keys/test/$keyfile.pem" --key-id 2>/dev/null)"
+    MOD_LOADER="$(python3 "$ROOT/tests/test-key-const.py" "$sym" modulus)"
+    ID_LOADER="$(python3 "$ROOT/tests/test-key-const.py" "$sym" key-id)"
+    if [ "$MOD_ON_DISK" = "$MOD_LOADER" ]; then
+        pass "$sym modulus in bootloader/src/test_key.rs == keys/test/$keyfile.pem"
+    else
+        fail "$sym modulus mismatch: loader has ${MOD_LOADER:0:32}..., key file has ${MOD_ON_DISK:0:32}..."
+    fi
+    if [ "$ID_ON_DISK" = "$ID_LOADER" ]; then
+        pass "$sym key_id in bootloader/src/test_key.rs == keys/test/$keyfile.pem ($ID_ON_DISK)"
+    else
+        fail "$sym key_id mismatch: loader has $ID_LOADER, key file has $ID_ON_DISK"
+    fi
+done
+
 summary "crypto-kat"

@@ -75,6 +75,10 @@ step "crypto known-answer tests" "$ROOT/tests/crypto-kat.sh"
 # 4. the signed-manifest security chain, one attack per case.
 step "manifest security chain (negative)" "$ROOT/tests/manifest-tests.sh"
 
+# 4b. key revocation: the revocation list, the floor-driven activation and the
+#     declared limits (spec/boot-key-revocation-v1.md §11, K01-K11).
+step "key revocation (K01-K11)" "$ROOT/tests/keyrev-tests.sh"
+
 # 5. negative tests.
 step "corrupted ELF kernels" "$ROOT/tests/negative-tests.sh"
 step "broken kernel exit status" "$ROOT/tests/break-kernel.sh"

@@ -81,6 +81,28 @@ get_file() {
 # reads it, so a case that boots twice in the same directory is exercising the
 # real channel — and a case must never inherit another case's variable.
 boot() {
+    local dir="$1" logname="$2" status size attempt
+    status="$(boot_once "$dir" "$logname")"
+    # A log under 300 bytes means the firmware never reached the loader: OVMF hung
+    # in BDS before ARGUS ran, so the attempt says nothing about the image under
+    # test. Measured on the team host 2026-12-21: about 4 boots in 10 hang this
+    # way, so one retry is not enough; retry until a boot gets past firmware, up
+    # to 5 attempts, and judge the last one if every attempt hung.
+    attempt=1
+    while :; do
+        size=0
+        [ -f "$dir/$logname.log" ] && size="$(wc -c < "$dir/$logname.log")"
+        [ "$size" -ge 300 ] && break
+        [ "$attempt" -ge 5 ] && break
+        attempt=$((attempt + 1))
+        printf '[lib] boot %s: log is %s bytes (firmware never reached the loader) — attempt %d\n' "$logname" "$size" "$attempt" >&2
+        status="$(boot_once "$dir" "$logname")"
+    done
+    printf '%s\n' "$status"
+}
+
+# boot_once <dir> <logname> — one boot; echoes the exit status.
+boot_once() {
     local dir="$1" logname="$2"
     ARGUS_DIST="$dir/dist" \
     ARGUS_LOG="$dir/$logname.log" \
