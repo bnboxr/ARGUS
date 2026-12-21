@@ -1,0 +1,6 @@
+[[start]]
+20:u64, 22:u64 >> add! >> total
+total, 42:u64 >> eq >> verified
+verified >> status >> outcome
+outcome >> !exit
+[[end]]
