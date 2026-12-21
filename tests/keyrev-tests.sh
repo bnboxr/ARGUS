@@ -22,9 +22,11 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # With the menu switched to `log` in BOOTMENU.CFG a boot reaches the handoff in
 # ~3 s; a successful boot then idles until the timeout because the kernel halts
-# forever by design. 15 s is margin, not patience. Set before lib.sh is sourced:
-# lib.sh keeps an existing TEST_TIMEOUT and defaults it to 45 otherwise.
-export TEST_TIMEOUT="${TEST_TIMEOUT:-15}"
+# forever by design. Measured on the team host 2026-12-21: qemu_to_loader_banner
+# is 24-29 s under TCG, so 15 s and 30 s cut boots off mid-boot. 45 s is margin,
+# not patience. Set before lib.sh is sourced: lib.sh keeps an existing
+# TEST_TIMEOUT and defaults it to 45 otherwise.
+export TEST_TIMEOUT="${TEST_TIMEOUT:-45}"
 
 . "$ROOT/tests/lib.sh"
 
