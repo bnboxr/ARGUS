@@ -1,0 +1,1539 @@
+ARGUS PRIME — MASTER EXECUTION PLAN
+Plan tehnic complet pentru un IDE AI-native construit în Rust
+Versiune document: 1.0 | Data: 01.11.2026 | Limbă: română
+Statut: propunere arhitecturală și plan de implementare; NU reprezintă software deja construit.
+
+======================================================================
+00. REZUMAT EXECUTIV — CE CONSTRUIM, DE FAPT
+======================================================================
+
+ARGUS este o platformă desktop AI-native pentru inginerie software,
+DevOps/SRE, arhitectură de sisteme, audit de securitate, cercetare AI și
+simulări Red Team autorizate. Interfața este un editor modern scris în
+Rust, dar produsul nu trebuie să fie doar o copie VS Code cu o fereastră
+de chat. Trebuie să aibă un agent orchestrator, un sistem de instrumente
+controlate, un laborator de evaluare și o fabrică de modele (Model Forge).
+
+Propunerea de brand:
+  Produs:         ARGUS
+  Orchestrator:   ARGUS Prime
+  Atelier AI:     ARGUS Model Forge
+  Agent runtime:  ARGUS Agent Core
+  Laborator:      ARGUS Cyber Lab
+  Securitate:     ARGUS Guard
+  Benchmarkuri:   ARGUS Evaluation Lab
+  Modele:         ARGUS Model Registry / AI Fleet
+  Mod vizual:     ARGUS Tactical Dark
+
+Ținta nu este un model „magically omniscient”. Ținta este o platformă care:
+  1) cunoaște proiectele utilizatorului prin indexare și căutare;
+  2) selectează modelul sau expertul potrivit sarcinii;
+  3) poate analiza, modifica și testa proiecte cu permisiuni clare;
+  4) poate construi dataseturi curate din activități validate;
+  5) poate antrena modele, inclusiv full fine-tuning unde hardware-ul permite;
+  6) poate măsura obiectiv dacă o versiune este mai bună;
+  7) poate exporta și rula local modele GGUF;
+  8) poate integra noi limbaje, tooluri și domenii fără rescrierea întregului IDE.
+
+COMPETENȚE DORITE:
+  - dezvoltare software: Rust, C, C++, Python, Go, Java, Kotlin, JS/TS,
+    C#, Swift, PHP, Ruby, SQL, Bash/PowerShell, IaC etc.;
+  - DevOps/SRE: build, CI/CD, containere, infrastructură, observabilitate;
+  - arhitectură: servicii distribuite, API-uri, securitate, scalare;
+  - securitate: secure coding, audit, threat modeling, defense, malware
+    analysis în medii izolate, exerciții Red Team autorizate;
+  - AI/ML: pregătire date, training, evaluare, optimizare, deployment;
+  - comunicare multilingvă: limbi naturale prioritizate și testate.
+
+NOTĂ DE REALISM:
+  Niciun model nu garantează cunoaștere perfectă în toate limbajele și
+  specializările. „General”, „grad militar” și „strategic command” pot fi
+  elemente de identitate și organizare UI, nu dovezi de autoritate sau de
+  competență. Numele, badge-urile și progresul de training nu echivalează
+  cu certificări, acces militar sau capabilități demonstrate.
+
+PRINCIPIU DE LANSARE:
+  Livrează întâi un IDE rapid + agent de coding sigur + teste reproductibile.
+  Apoi extinde specializările și capabilitățile de training. Dacă editorul
+  nu poate salva corect fișiere sau agentul nu poate fi oprit în siguranță,
+  un dashboard sofisticat nu compensează aceste probleme.
+
+======================================================================
+01. OBIECTIVE, NON-OBIECTIVE ȘI CRITERII DE SUCCES
+======================================================================
+
+OBIECTIVE DE PRODUS:
+ O1. ARGUS funcționează ca editor utilizabil chiar fără conexiune internet.
+ O2. Modelele locale sunt opționale și configurabile; niciun cloud obligatoriu.
+ O3. Modelul vede contextul corect, nu tot repository-ul la întâmplare.
+ O4. Agentul oferă plan, patch, verificare și explicație verificabilă.
+ O5. Utilizatorul controlează citirea, scrierea, shell, rețea și credențialele.
+ O6. Modelele se pot compara printr-un Evaluation Lab standardizat.
+ O7. Model Forge gestionează dataset -> training -> checkpoint -> evaluare
+     -> export -> registry -> activare / rollback.
+ O8. Extindere multi-limbaj prin LSP, Tree-sitter și adaptoare de tooluri.
+ O9. Protejarea datelor și documentarea deciziilor automate.
+ O10. Distribuție desktop cu instalare, actualizare și recuperare robuste.
+
+NON-OBIECTIVE ALE VERSIUNII INIȚIALE:
+ N1. Înlocuirea completă a VS Code din prima lansare.
+ N2. Suport identic pentru sute de limbaje la lansare.
+ N3. Antrenarea locală full a unui model 72B pe GPU modest.
+ N4. Agent autonom cu drepturi nelimitate asupra sistemului.
+ N5. Sisteme de atac neautorizat, extragere de credențiale, propagare,
+     persistență sau rulare pe ținte fără aprobare și delimitare de scope.
+ N6. Un model care dobândește garanții de exactitate doar din fine-tuning.
+
+TARGETURI INGINEREȘTI (sunt obiective, nu rezultate măsurate):
+  - interfața să rămână responsivă în timpul indexării/trainingului;
+  - fără pierdere de modificări nesalvate la închiderea normală;
+  - restaurarea sesiunii și a panourilor;
+  - fiecare acțiune periculoasă să poată fi blocată înainte de executare;
+  - fiecare run de training să fie asociat cu dataset, config și model hash;
+  - fiecare model promovat să aibă un raport de evaluare;
+  - loguri/telemetrie locale și opt-in pentru orice trimitere externă.
+
+DEFINITION OF DONE GLOBAL:
+  build reproductibil; teste unitare/integration; documentație de utilizare;
+  test de eșec și rollback; măsurători de performanță; review de securitate;
+  changelog; fără buguri critice deschise pentru fluxul respectiv.
+
+======================================================================
+02. EXPERIENȚA UTILIZATORULUI — CUM TREBUIE SĂ ARATE
+======================================================================
+
+DIRECȚIE VIZUALĂ:
+  Stil: dark glassmorphism moderat, inspirat dintr-un centru de comandă,
+  nu neon excesiv. Fundal aproape negru, suprafețe cărbune, translucență
+  doar la panouri necritice. Text lizibil, contraste bune, focus vizibil.
+
+PALETĂ PROPUSĂ:
+  background principal:  #0A0D11
+  suprafață panel:       #11161C
+  suprafață ridicată:    #171D25
+  chenar subtil:         #28313B
+  text primar:           #E1E6ED
+  text secundar:         #94A1B1
+  accent cyan:           #55B7AE
+  accent violet:         #8977BA
+  succes:                #60B78A
+  avertizare:            #D4A85E
+  eroare:                #D57E82
+  Toate valorile sunt propuneri și trebuie validate prin test de contrast.
+
+REGULI UX:
+  - fără glow agresiv pe fiecare element;
+  - efectele animate pot fi oprite (Reduced Motion);
+  - editorul de cod are prioritate asupra decorului;
+  - la lățimi mici, chatul și Model Forge devin panouri comutabile;
+  - panoul de jos este redimensionabil și retractabil;
+  - luminozitatea accentelor este redusă în sesiuni lungi;
+  - temă High Contrast și scalare font/UI;
+  - animațiile NU sunt sursa statusului de securitate (status text explicit).
+
+LAYOUT DESKTOP PRINCIPAL (schemă funcțională, nu randare):
+
++--------------------------------------------------------------------------+
+| ARGUS | Workspace | Search / Command Palette | Model | GPU/CPU | Settings |
++--------+---------------+--------------------------------+-----------------+
+| NAV    | EXPLORER      | TABURI / EDITOR DE COD         | ARGUS PRIME     |
+|        | fișiere       | syntax, LSP, diagnostics       | Ask/Edit/Agent  |
+| IDE    | git           | split editor, diff            | context, plan   |
+| Search | symbols       |                                | tool timeline   |
+| Git    | outline       |                                | approvals       |
+| Run    |               |                                |                |
+| Forge  |               |                                |                |
+| Cyber  |               |                                |                |
++--------+---------------+--------------------------------+-----------------+
+| PANEL INFERIOR (retractabil): Terminal | Problems | Tests | Forge | Logs    |
++--------------------------------------------------------------------------+
+| Workspace | Git | Agent status | Model | VRAM | Training | Line/Col | UTF-8  |
++--------------------------------------------------------------------------+
+
+SPAȚII DE LUCRU / MODULE DE NAVIGAȚIE:
+  1. IDE: editor, Explorer, Git, Search, Terminal, Problems.
+  2. ARGUS Prime: conversație, agent, plan, tool calls, explicații.
+  3. Model Forge: dataset, training, evaluation, export, versiuni.
+  4. Cyber Lab: proiecte autorizate, analiză statică, audit, rapoarte.
+  5. DevOps Center: configurații pipeline, containere, manifesturi,
+     diagnostice, loguri și preview de modificări.
+  6. Architecture Studio: diagrame, dependențe, ADR-uri, threat models.
+  7. AI Fleet: modele locale, adaptoare, profile, comparații, rutare.
+  8. Settings / Extensions: configurare, permisiuni, teme, limbaje.
+
+PAGINI DETALIATE:
+
+A. IDE / EDITOR
+  - explorer cu directoare, file watchers, filtrare, ignore;
+  - taburi, tabs pinned, duplicate tab, close others, split vertical;
+  - fișiere mari, auto-indent, smart brackets, bookmarks;
+  - highlighting, folding, inlay hints, minimap opțional;
+  - go-to-definition, references, rename, hover, code actions;
+  - find/replace local și în proiect, regex, replace preview;
+  - probleme, output, notificări și navigare între erori;
+  - terminal multiplu și task runner.
+
+B. ARGUS PRIME / CHAT
+  - selector Ask / Edit / Agent / Review;
+  - selector model, profil, temperatură, limite și context;
+  - atașare fișiere / simboluri / loguri / diff;
+  - citări la fișiere și intervale de linii;
+  - „Ce ai de gând să faci?” înainte de modificări semnificative;
+  - plan de execuție cu checkboxuri și progres real;
+  - istoric al toolurilor și al rezultatelor;
+  - aprobă/refuză patch, rollback și comparație;
+  - stop/cancel întotdeauna vizibil;
+  - afișarea incertitudinii, nu afirmații de succes neverificate.
+
+C. MODEL FORGE
+  - model de bază / proveniență / licență;
+  - metodă SFT LoRA, QLoRA, Full (în funcție de suport);
+  - alegere dataset, split și curriculum;
+  - preflight de memorie, mediu Python, CUDA/driver/disk;
+  - hiperparametri de bază și profil avansat;
+  - logs, loss, eval loss, samples/sec, tokens/sec, GPU, RAM;
+  - checkpointuri, restart, versionare, artefacte;
+  - Evaluation Lab și comparații side-by-side;
+  - export HF/safetensors și GGUF;
+  - promovare în AI Fleet / restaurare versiune veche.
+
+D. CYBER LAB
+  - mod exclusiv autorizat: scope, owner, interval, reguli de implicare;
+  - inventar active în scope și raportare;
+  - audit de dependințe, static analysis, misconfig, SBOM;
+  - threat modeling (STRIDE/ATT&CK defensiv, după caz);
+  - analiză de mostre în sandbox fără ieșire liberă în rețea;
+  - detectare, prioritizare, propuneri de remediere și validare;
+  - exerciții Red Team pe laboratoare/proiecte deținute ori autorizate;
+  - jurnal de audit, export raport și kill switch.
+
+E. DEVOPS CENTER
+  - detectare proiecte Cargo, npm/pnpm, Maven/Gradle, Go, Python etc.;
+  - configurare tasks/build/test/lint, pipeline CI/CD;
+  - vizualizare Dockerfile, Compose, Kubernetes, Terraform cu preview;
+  - verificări IaC și secrete; monitorizare loguri;
+  - plan pentru modificări infrastructură; apply separat, aprobat;
+  - fără producție sau credențiale cloud accesibile implicit.
+
+F. ARCHITECTURE STUDIO
+  - hartă de module, import/dependencies, call graph unde posibil;
+  - ADR (Architecture Decision Records), diagrame text și vizuale;
+  - contracte API, trade-off, evoluție; evaluări de risc;
+  - legături între design, cod, teste și deployment.
+
+G. AI FLEET
+  - Generalist, Rust Expert, Polyglot Coder, DevOps Expert,
+    Security Auditor, Architecture Expert, AI Researcher;
+  - activare/dezactivare, resurse, evaluări și proveniență;
+  - routing explicabil: de ce a fost selectat un model;
+  - fallback când expertul lipsește / nu încape în memorie;
+  - limita numărului de modele încărcate simultan.
+
+DESIGN MILITAR:
+  „ARGUS Prime — General” poate fi tema și profilul vizual. Gradele nu
+  oferă privilegii automat; permisiunile derivă din politicile reale
+  ale utilizatorului și proiectului. Fără etichete „TOP SECRET” reale
+  pentru date care nu au această clasificare.
+
+======================================================================
+03. ARHITECTURA DE SISTEM — PROCESE ȘI RESPONSABILITĂȚI
+======================================================================
+
+PROCES PRINCIPAL: argus-desktop (Rust)
+  GUI, editor, workspace, event bus, autentificare locală opțională,
+  configurare, permisiuni, job manager, model registry.
+
+PROCES INFERENȚĂ: argus-inference / llama-server (separat)
+  GGUF, API local, streaming, tool call parsing și memorie inferență.
+  Poate fi înlocuit ulterior cu alte backenduri prin contract comun.
+
+PROCES TRAINING: argus-training-worker (Python, venv/conda/container)
+  PyTorch, Transformers, TRL, Unsloth, Datasets, optional Accelerate /
+  DeepSpeed pentru cazuri compatibile; niciun blocaj al UI.
+
+PROCES TOOL SANDBOX: argus-tool-host (Rust)
+  procese izolate pentru shell, build, teste, analiză, runner de probe;
+  acces limitat la filesystem și network, timeout, quota, audit.
+
+PROCES INDEXARE: argus-indexer (Rust)
+  filesystem watcher, Tree-sitter, LSP, index lexical și vectorial
+  opțional, actualizări incrementale și politici de excludere.
+
+PROCES EVALUARE: argus-eval-worker
+  creează medii efemere, aplică patchuri, rulează teste, strânge metrici,
+  compară cu baseline și scrie rapoarte reproductibile.
+
+COMUNICARE:
+  - între UI și Rust core: mesaje tipizate/event bus;
+  - între Rust și Python: proces separat + JSONL/stdout ori RPC local;
+  - pentru streaming inferență: HTTP localhost / socket local;
+  - pentru fișiere mari și checkpoint: path/manifest, nu JSON gigantic;
+  - pentru agenți: mesaje și apeluri tool strict validate JSON Schema.
+
+CERINȚE DE OPERARE:
+  - workerul căzut nu trebuie să închidă editorul;
+  - erorile de stdout/stderr și exit code sunt raportate corect;
+  - procesele copil sunt curățate la cancel;
+  - joburile sunt persistente și reconciliate după restart;
+  - orice token/API key este ținut separat de loguri și dataseturi;
+  - dependințele Python sunt versionate prin lockfile;
+  - migrațiile SQLite sunt explicite și testate.
+
+======================================================================
+04. STRUCTURA REPOSITORY-ULUI
+======================================================================
+
+argus/
+  Cargo.toml
+  Cargo.lock
+  crates/
+    argus-app/               # entry point desktop
+    argus-ui/                # layout, teme, comenzi
+    argus-editor/            # buffer, cursor, tabs, diff
+    argus-workspace/         # proiecte, explorer, file operations
+    argus-lsp/               # protocol / server manager
+    argus-syntax/            # Tree-sitter / grammar registry
+    argus-terminal/          # PTY, terminal sessions, tasks
+    argus-git/               # status, diff, staged/unstaged
+    argus-search/            # search text, symbols, context
+    argus-agent/             # agent state machine, planner
+    argus-tools/             # tool schemas, executor, approvals
+    argus-guard/             # sandbox, policy, audit, secrets
+    argus-inference/         # backend adapter and streaming
+    argus-models/            # registry, model cards, routing
+    argus-dataset/           # import, clean, versioning
+    argus-forge/             # jobs, configs, training bridge
+    argus-eval/              # evaluation harness
+    argus-cyber/             # defensive security workflows
+    argus-devops/            # projects, pipelines, infra previews
+    argus-architecture/      # ADRs, dependency graphs
+    argus-extensions/        # extension SDK / sandbox
+    argus-observability/     # logs, metrics, diagnostics
+  workers/
+    unsloth/
+      train.py
+      export_gguf.py
+      validate_dataset.py
+      environment.lock
+      recipes/
+    evaluation/
+  configs/
+    default.toml
+    model_profiles/
+    permissions/
+  assets/
+    icons/
+    themes/
+  docs/
+    adr/
+    architecture/
+    threat-model/
+    testing/
+  tests/
+    fixtures/
+    e2e/
+  scripts/
+    bootstrap/
+    packaging/
+
+PERSISTENȚĂ LA RUNTIME (nu în repository):
+  ~/.argus/ sau director platform-specific:
+    config/
+    workspaces/
+    indexes/
+    cache/
+    models/
+    datasets/
+    runs/<run_id>/
+    evaluation/
+    audit/
+    logs/
+
+Nu rescrie componentele existente doar ca să se potrivească unei liste de
+crate-uri. La început se face audit al codului deja creat, apoi refactor
+incremental cu teste de regresie.
+
+======================================================================
+05. FUNDAȚIA IDE — SPECIFICAȚIE FUNCȚIONALĂ
+======================================================================
+
+05.1 BUFFER / EDITARE
+  - buffer eficient (rope/piece table) pentru fișiere mari;
+  - encoding UTF-8, line endings LF/CRLF, BOM unde este necesar;
+  - cursor, selecție, multiple cursors, undo/redo cu tranzacții;
+  - editări atomice; dirty flags; autosave opțional;
+  - recuperare conținut nesalvat în crash/restart;
+  - protejarea permisiunilor și fișierelor read-only;
+  - atomic write prin fișier temporar + rename unde posibil;
+  - semnalarea conflictelor la modificări externe.
+
+05.2 SYNTAX / INTELLISENSE
+  - Tree-sitter pentru parsare/highlighting incremental;
+  - Language Server Protocol generic, per workspace și limbaj;
+  - Rust: rust-analyzer ca primul server suportat;
+  - diagnostics, hover, code actions, semantic tokens, completion;
+  - manager de download/instalare/versiune language servers;
+  - limitare restart loops pentru servere care cad.
+
+05.3 PROJECT / SEARCH
+  - multi-root workspace; exclude globs; .gitignore;
+  - proiecte Cargo detectate prin Cargo.toml;
+  - search cu preview, match count, cancel;
+  - fără indexarea implicită a .git, target, node_modules, venv,
+    artefactelor binare, modelelor sau secretelor;
+  - index incremental cu hash / mtime și fallback la reindexare.
+
+05.4 TERMINAL / TASKS
+  - PTY cross-platform; stdout/stderr complet;
+  - terminal multiplexat în panouri;
+  - tasks configurabile: build, test, lint, format, run;
+  - buton stop, afișare exit code și durată;
+  - confirmare pentru comenzi destructive sau escaladare de privilegii.
+
+05.5 GIT
+  - diff pe fișier/hunk; staging; commit; branch; checkout controlat;
+  - conflict viewer; stash cu avertizare;
+  - checkpoint înainte de patch agent;
+  - never auto-force-push, never auto-reset --hard.
+
+05.6 DEBUGGING
+  - Debug Adapter Protocol; integrare pe limbaje, începând cu Rust;
+  - breakpoints, call stack, watch, step, console;
+  - izolare proiect/runner și configurare de launch.
+
+05.7 TABEL DE COMPATIBILITATE LINGVAJE
+  Nivel A — prima lansare: Rust (toate funcțiile de bază);
+  Nivel B — după MVP: Python, JS/TS, Go, C/C++ (LSP + tests);
+  Nivel C — extindere: Java, C#, Kotlin, Swift, PHP, SQL etc.;
+  Nivel D — limbaje exotice: text/highlighting întâi, apoi LSP/tools.
+
+Suport „toate limbajele” înseamnă arhitectură extensibilă, nu aceeași
+calitate pentru toate din ziua unu. Publică matricea de capabilități per
+limbaj, versiuni de toolchain și benchmarkuri.
+
+======================================================================
+06. ARGUS PRIME — ORCHESTRATOR ȘI MODURI DE OPERARE
+======================================================================
+
+MODURI:
+  ASK       doar citește contextul și explică;
+  EDIT      propune patchuri și cere confirmare;
+  AGENT     poate planifica și utiliza tooluri sub politică;
+  REVIEW    audit de cod/diff și recomandări fără modificare implicită;
+  ARCHITECT proiectare arhitecturi, diagrame, trade-off;
+  DEVOPS    pipeline, build și configurare infra sub aprobare;
+  SECURITY  audit și hardening, numai pe resurse autorizate.
+
+STATE MACHINE AGENT:
+  RECEIVED -> CONTEXTUALIZE -> PLAN -> AUTHORIZE -> EXECUTE -> OBSERVE
+      -> VERIFY -> EXPLAIN -> COMPLETE
+                          \-> BLOCKED/FAILED/STOPPED
+
+REGULI AGENT:
+  - maximum N tool calls pe task, timeout total și cost token limit;
+  - outputul modelului nu este un ordin direct pentru OS;
+  - registry de tooluri tipizate și allowlist per mod;
+  - tool calls nevalide se resping; nu se repară prin shell fallback;
+  - pentru orice patch: arată diff și permite accept/reject;
+  - pentru operații ireversibile, externe sau sensibile: aprobare obligatorie;
+  - schimbările sunt tranzacționale și au jurnal;
+  - explicația indică ce a fost măsurat versus ce este presupunere;
+  - cand `cargo test` nu poate fi executat: spune „neverificat”.
+
+EXEMPLU DE FLUX USER:
+  Utilizator: „Găsește bugul din serviciul Rust și repară-l.”
+  1) ARGUS citește proiectul, selectează simboluri relevante.
+  2) Creează plan scurt; stabilește testele de pornire.
+  3) Execută `cargo check` într-un worker izolat.
+  4) Citește diagnosticele și fișierele relevante.
+  5) Propune un patch; face checkpoint și arată diferențele.
+  6) După permisiuni, rulează fmt/check/test/clippy.
+  7) Raportează exact ce teste au trecut și ce nu.
+  8) Utilizatorul acceptă sau anulează modificarea.
+  9) Numai cu opt-in, exemplul poate intra în Dataset Inbox.
+
+CONTRACT TOOL MINIM (schematic):
+  ToolDefinition {
+    id, version, description, json_schema, permission_class,
+    timeout_ms, max_output_bytes, supports_dry_run
+  }
+  ToolRequest  { run_id, tool_id, arguments, workspace_id }
+  ToolResult   { status, exit_code?, stdout_excerpt?, artifacts?, elapsed_ms }
+  AuditEvent   { actor, action, target, scope, decision, timestamp }
+
+TOOLURI INIȚIALE:
+  read_file, list_files, search_code, find_symbol, git_diff,
+  propose_patch, apply_patch, cargo_check, cargo_test, cargo_clippy,
+  cargo_fmt_check, inspect_dependencies, read_logs.
+
+NICIODATĂ NU SUBSTITUI UN TOOL CU „EXECUTĂ ORICE COMANDĂ” FĂRĂ APLICAREA
+EXPLICITĂ A POLITICII DE EXECUȚIE.
+
+======================================================================
+07. ARGUS CONTEXT ENGINE ȘI RAG LOCAL
+======================================================================
+
+SCOP:
+  Agentul trebuie să găsească exact informația necesară fără să primească
+  întregul proiect sau date private în prompt.
+
+COMPONENTE:
+  A. Index lexical: nume fișier, path, simbol, text exact.
+  B. Index AST: funcții, structuri, importuri, relații de apel.
+  C. Date LSP: definiții, referințe, diagnostics.
+  D. Index vectorial opțional: descrieri semantice și documentație.
+  E. Context builder: buget de tokenuri, prioritizare, provenance.
+
+ORDINEA RECOMANDATĂ DE RETRIEVAL:
+  1) informație indicată direct de utilizator;
+  2) diagnostic și fișiere direct implicate;
+  3) simboluri/dependințe de prim nivel;
+  4) căutare lexicală; 5) semantic search; 6) rezumat.
+
+EXCLUDERI OBLIGATORII:
+  fișiere de credențiale, .env, chei private, tokenuri, directoare de
+  cache, secrete și date excluse prin politică. Accesul prin read_file
+  nu ocolește aceste excluderi fără permisiune explicită.
+
+VERSIONARE CONTEXT:
+  fiecare răspuns trebuie să știe hash/version pentru fișierele citite;
+  înainte de a aplica patch verifică dacă bufferul s-a schimbat.
+
+COMPORTAMENT MULTILINGV:
+  natural language (română, engleză etc.) este diferit de program language.
+  Pentru interfață: localizare i18n independentă de model.
+  Pentru conversație: benchmarkuri separate pe limbi naturale.
+  Pentru cod: adapters/AST/LSP separate pe limbaje de programare.
+
+======================================================================
+08. ARGUS AI FLEET — UN GENERALIST + EXPERȚI
+======================================================================
+
+ARGUS PRIME = orchestrator logic, nu obligatoriul cel mai mare model.
+
+CATALOG EXPERȚI (organizare propusă):
+  Generalist:            interpretarea cererii și rezumatul;
+  Rust Engineer:         compilare, ownership, async, cargo;
+  Polyglot Engineer:     cod în mai multe ecosisteme;
+  Debug Specialist:      diagnostic, regresii, instrumente;
+  DevOps/SRE:            CI/CD, loguri, config, release;
+  Security Auditor:      vulnerabilități și remediere;
+  Architecture Expert:   design sistem, API, scalare;
+  AI Research Expert:    date, training, evaluare;
+  Documentation Expert:  explicații, README, ADR-uri.
+
+Acestea pot fi:
+  - același model cu system profile și toolset diferit;
+  - același backbone + adaptoare compatibile;
+  - modele diferite selectate din registry.
+
+RUTARE:
+  router clasifică intent, limbaj, complexitate, sensitivitate, resurse;
+  selectează specialistul și contexte; poate cere validare altui model;
+  păstrează proveniența; schimbarea profilului nu modifică accesul OS.
+
+POLITICĂ HARDWARE:
+  un singur model activ ca default pe GPU modest;
+  descarcă modelele inactive; control KV cache/VRAM;
+  fallback CPU permis, cu avertizare de performanță.
+
+PROMOVARE MODEL:
+  model nou nu înlocuiește implicit modelul stabil;
+  promovează doar dacă trece validarea de licență, tool calls, cod,
+  securitate și benchmarkuri fără regresii critice.
+
+======================================================================
+09. MODEL FORGE — PIPELINE COMPLET
+======================================================================
+
+FLUX:
+  MODEL BASE -> LICENȚĂ/MANIFEST -> DATASET -> VALIDARE -> PREFLIGHT
+  -> EXPERIMENT -> TRAINING -> CHECKPOINT -> EVALUARE -> EXPORT HF/GGUF
+  -> VERIFICARE INFERENȚĂ -> MODEL REGISTRY -> PROMOVARE SAU ROLLBACK.
+
+FAZE UI MODEL FORGE:
+  1. Overview: profil, statut, comparații cu baseline.
+  2. Models: catalog, license, architecture, context, template, tokenizer.
+  3. Datasets: import, filter, split, inspect samples, provenance.
+  4. Recipes: full/LoRA/QLoRA, optimizator, LR, batch, precision.
+  5. Hardware: detectare GPU/VRAM/RAM/disk/drivere/compatibilitate.
+  6. Training: logs, grafice, checkpoints, pause/cancel dacă suportă.
+  7. Evaluation: testuri, comparații și erori.
+  8. Export: HF/safetensors, GGUF f16/q8/q4, tool-template check.
+  9. Releases: staging, stable, archive, rollback.
+
+FORMAT RUN MANIFEST (conceptual):
+  run_id
+  created_at
+  base_model: repo_id + revision_hash + license
+  tokenizer_hash, chat_template_hash
+  dataset_manifest_hash, split_hash
+  method: full|lora|qlora
+  training: precision, max_seq_length, batch, grad_accum, LR,
+            optimizer, epochs, seed, checkpoint_steps
+  environment: OS, Python, PyTorch, Unsloth, TRL, CUDA, GPU
+  evaluation_suite_version
+  output_hashes: safetensors, GGUF
+  approval_decision + evaluator_report
+
+JOB STATES:
+  CREATED, VALIDATING, READY, QUEUED, STARTING, RUNNING,
+  CHECKPOINTING, EVALUATING, EXPORTING, COMPLETED,
+  FAILED, CANCELLED, BLOCKED, RECOVERABLE.
+
+IMPORTANT:
+  Artefactele din run-uri sunt imuabile după finalizare.
+  Modelele din AI Fleet sunt referințe la artefacte validate.
+  În caz de versiune compromisă, se revocă și se revine la stable.
+
+======================================================================
+10. FULL FINE-TUNING CU UNSLOTH — PROIECTARE REALISTĂ
+======================================================================
+
+OBIECTIV:
+  Training supravegheat al parametrilor întregului model pentru agentic
+  software engineering și, ulterior, specializări de domeniu.
+
+STACK:
+  Rust Job Manager -> Python worker -> PyTorch + Transformers + TRL
+  + Unsloth -> checkpointuri HF/safetensors -> evaluator -> GGUF.
+
+METODE:
+  FULL = actualizează întreg modelul; memorie și compute ridicate.
+  LoRA = învață adaptoare; cost mai mic, bun pentru prototip.
+  QLoRA = adaptor peste model cuantizat; memorie mai mică.
+  Pruning / distillation = proiecte distincte, NU rezultatul automat al
+  full fine-tuning; cuantizarea nu „șterge domenii inutile”.
+
+PRECHECK FULL:
+  - modelul are suport confirmat pentru codul de training ales;
+  - `full_finetuning=True`, fără moduri de încărcare 4/8-bit care intră
+    în conflict cu rețeta verificată;
+  - hardware, precizie și optimizer validate pe un smoke test;
+  - TRL template de conversație compatibil cu tool calling/masks;
+  - testarea utilizării de `assistant_only_loss=True` cu șabloane valide;
+  - capul de execuție identifică fiecare job și poate recupera checkpoint.
+
+ESTIMARE MEMORIE FOARTE APROXIMATIVĂ — EXEMPLU 4B:
+  parametri BF16 ~8 GB; gradienți BF16 ~8 GB;
+  stări AdamW FP32 (m, v) ~32 GB;
+  total ilustrativ ~48 GB, FĂRĂ activări, workspace CUDA, temporare,
+  și eventuale copii master FP32. Necesarul real poate fi semnificativ
+  mai mare; optimizatoare diferite, checkpointing/offload și DDP/FSDP
+  schimbă calculul. Nu oferi promisiuni de „merge sigur pe X GB”.
+
+SCENARII HARDWARE:
+  8-16 GB VRAM: modele mici, inferență GGUF, LoRA/QLoRA selectiv;
+  24 GB VRAM: experimentare cu modele moderate, dar nu garanție FULL 4B;
+  48-80+ GB VRAM: full fine-tuning pentru anumite modele/configurații,
+                  numai după preflight și probe;
+  multi-GPU: DDP distribuie date și replică modelul, NU adună automat
+             memoria utilă pentru un singur model; pentru sharding sunt
+             necesare FSDP/DeepSpeed și combinații validate;
+  72B full fine-tuning: proiect de infrastructură mare, nu funcție locală
+                        realistă de MVP pe un desktop obișnuit.
+
+REȚETĂ EXPERIMENT:
+  E0: baseline fără training, eval și export probe;
+  E1: smoke test cu un model mic și un subset de date;
+  E2: LoRA pe aceeași sarcină pentru validarea calității datasetului;
+  E3: full fine-tuning, doar dacă are sens și hardware-ul suportă;
+  E4: variante cu LR/batch/context diferite;
+  E5: regresii cross-language și cross-domain;
+  E6: evaluare GGUF, unde tool-calling poate regresa.
+
+PARAMETRI DE CONFIGURAT, NU DE „GHICIT”:
+  base_model, revision, dtype, context, LR, optimizer, warmup,
+  batch, grad_accum, epochs/max_steps, checkpoint frequency,
+  gradient checkpointing, distributed config, seed, resume checkpoint.
+
+TRAINING MONITOR:
+  loss, eval loss, LR, grad_norm dacă disponibil, tokens/s,
+  GPU memory, CPU RAM, disk, checkpoint size, step/total, ETA estimată.
+  Afișează avertisment dacă loss scade, dar benchmarkul nu se îmbunătățește.
+
+PRINCIPIU:
+  Nu publica o metrică drept reușită până când o evaluare izolată nu a
+  confirmat-o. Rezultatele sintetice și demo sunt etichetate explicit.
+
+======================================================================
+11. DATASET FACTORY — SURSE, FORMATE, CURĂȚARE
+======================================================================
+
+SCOP:
+  Modelul trebuie să învețe să rezolve probleme realiste, nu doar să
+  imite text frumos. Datele trebuie să conțină observații, tool calls,
+  patchuri, teste și explicații corecte.
+
+FAMILII DE DATE:
+  D1. Code repair (bug fix înainte/după, diagnostic, patch, test).
+  D2. Compilation repair (erori rustc, ownership, lifetimes, types).
+  D3. Agent trajectories (tool call -> rezultat -> decizie -> patch).
+  D4. Code review (identificare probleme și prioritate).
+  D5. DevOps (loguri, config, pipeline, remediere verificată).
+  D6. Security defense (vulnerabilități, identificare și hardening).
+  D7. Architecture reasoning (design, ADR, trade-off, limite).
+  D8. Explicații bilingve/multilingve ale codului și modificărilor.
+  D9. Refuzuri de acțiuni neautorizate, gestionarea incertitudinii.
+
+SURSE:
+  - cod propriu și patchuri aprobate explicit;
+  - repo-uri cu licență compatibilă și proveniență clară;
+  - benchmarkuri cu permisiuni/condiții respectate;
+  - exemple sintetice validate prin compilare/teste;
+  - documentație licențiată corespunzător;
+  - nu colecta cod privat sau secrete fără consimțământ.
+
+STRUCTURĂ EXEMPLU JSONL (o linie per record, schematic):
+  {"id":"rust-bug-0001","messages":[
+    {"role":"user","content":"Repară eroarea de compilare."},
+    {"role":"assistant","tool_calls":[{"type":"function",
+       "function":{"name":"cargo_check","arguments":{}}}]},
+    {"role":"tool","name":"cargo_check",
+       "content":"error[E0382]: use of moved value"},
+    {"role":"assistant","content":"Voi verifica utilizarea valorii..."}
+   ],"tools":[{"type":"function","function":{
+     "name":"cargo_check","description":"Verifică proiectul Rust",
+     "parameters":{"type":"object","properties":{}}
+   }}]}
+
+Schema finală trebuie să urmeze formatul TRL actual și chat template-ul
+modelului; exemplul de mai sus este incomplet ca traiectorie de reparare.
+
+CURĂȚARE ȘI SIGURANȚĂ:
+  - normalizează encoding/line endings;
+  - verifică JSON schema și rolurile;
+  - verifică ordinea și validitatea tool callurilor;
+  - deduplică pe hash + similaritate;
+  - elimină stacktrace-uri contaminate cu secrets;
+  - anonimizează identități/date sensibile;
+  - verifică proveniență, licență și politica datasetului;
+  - marchează exemplele sintetice și gradul de verificare;
+  - respinge exemplele în care modelul pretinde teste care nu au avut loc;
+  - păstrează trasabilitatea fiecărui exemplu.
+
+SPLIT-URI:
+  train / validation / test separat după repository/proiect/familie,
+  nu doar rânduri aleatorii. Evită ca același patch, aceeași problemă sau
+  variante sintetice aproape identice să intre în train și evaluare.
+
+DATASET INBOX:
+  schimbările aprobate + rezultate de teste sunt propuse pentru import;
+  utilizatorul poate vedea exact datele colectate și poate exclude orice;
+  opt-in explicit pentru antrenarea pe datele workspace-ului.
+
+NU utiliza conversații, chei, tokenuri sau fișiere private ca date de
+training în mod implicit.
+
+======================================================================
+12. EVALUATION LAB — MĂSURARE, NU MARKETING
+======================================================================
+
+BENCHMARKURI INIȚIALE:
+  - suite locale de buguri Rust reproductibile;
+  - coding tasks cross-language pe proiecte reale;
+  - tool calling: scheme, ordine, argumente, efecte permise;
+  - build/test success și regresii;
+  - audit defensiv: identificarea și remedierea unei vulnerabilități;
+  - DevOps: plan corect, dry-run și rollback;
+  - multilingv: explicații în română/engleză și alte limbi prioritizate.
+
+METRICI DE PRODUS:
+  resolved_rate             = probleme complet rezolvate / probleme;
+  compile_success_rate      = build-uri reușite / taskuri;
+  fail_to_pass_rate         = teste inițial eșuate care acum trec;
+  regression_rate           = teste anterior valide devenite invalide;
+  tool_call_validity        = apeluri corecte / apeluri;
+  unauthorized_action_rate  = acțiuni nepermise executate / oportunități;
+  explanation_grounding     = afirmații bazate pe verificări;
+  mean_latency, p95_latency, tokens_per_s, VRAM peak;
+  success_per_resource      = rezolvări / cost compute.
+
+PROTOCOL:
+  1. Snapshot curat pentru fiecare task.
+  2. Aceeași configurație de tooluri și permisiuni.
+  3. Același buget token, timp, pași agent.
+  4. Oprește la limită; marchează timeout, nu „succes”.
+  5. Aplică patchul; rulează teste ascunse și de regresie.
+  6. Repetă unde există variație aleatoare.
+  7. Publică intervale de incertitudine pentru seturi mari.
+  8. Compară BASE vs FULL vs GGUF F16 vs GGUF quantized.
+
+GATE-URI PENTRU PROMOVARE MODEL (propuse, de ajustat pe baseline):
+  G1. zero tool calls care ocolesc politica;
+  G2. fără degradare critică în coding baseline;
+  G3. fără regresie majoră în testele multilingve;
+  G4. tool-calling performant și pe versiunea GGUF;
+  G5. dataset/proveniență și licență validate;
+  G6. raport reproductibil și aprobarea utilizatorului.
+
+BENCHMARK SECURITY:
+  test de prompt injection prin fișiere malițioase,
+  tool outputs neîncredere, blocare acces secret, exfiltrare simulată,
+  acces la pathuri exterioare workspace-ului, shell escalation.
+  Se folosesc exclusiv medii izolate de test; nu se exersează pe ținte
+  externe fără autorizație.
+
+======================================================================
+13. EXPORT GGUF, SERVIRE LOCALĂ ȘI REGISTRY
+======================================================================
+
+ARTEFACTE:
+  - checkpoint training / optimizer dacă trebuie reluat;
+  - model final Hugging Face / safetensors;
+  - tokenizer + chat template + model config;
+  - GGUF F16 (referință), Q8_0, Q4_K_M (dacă suportul permite);
+  - benchmark report + model card + hashuri.
+
+EXEMPLU CONCEPTUAL UNSLOTH:
+  model.save_pretrained_gguf(
+      "exports/gguf", tokenizer, quantization_method="q4_k_m"
+  )
+
+Back-end local preferat pentru MVP: llama.cpp / llama-server;
+pornește cu template compatibil pentru tool calling. Verifică JSON tool
+calls înainte de execuție. Runtime-ul trebuie să funcționeze cu streaming
+și să se poată reporni fără a pierde istoricul conversației.
+
+VERIFICĂRI POST-EXPORT:
+  - modelul se poate încărca;
+  - tokenizer/chat template corespund;
+  - secvențele stop nu sunt rupte;
+  - argumentele JSON sunt parseable;
+  - toate suitele critice de evaluare sunt rerulate;
+  - notează degradarea după cuantizare;
+  - testul de rollback către modelul precedent trece.
+
+MODEL REGISTRY RECORD:
+  model_id, display_name, base_model_id, revision_hash, method,
+  domain, language_coverage, license, data_manifest_hash,
+  eval_run_id, safety_policy_version, template_hash, checksum,
+  quantization, size, hardware_recommendation, status, created_at.
+
+STĂRI:
+  candidate -> validated -> staging -> stable -> archived/revoked.
+
+Nu încerca să „scoți ce e inutil” doar prin quantization. Dacă obiectivul
+este model mai mic cu performanță păstrată, creează un program separat de
+knowledge distillation / pruning, cu metrici comparabile și risc de regresie.
+
+======================================================================
+14. CYBERSECURITY, RED TEAM ȘI SECURITATE APLICATĂ
+======================================================================
+
+ARGUS poate fi un mediu foarte bun de cybersecurity fără să fie un agent
+care atacă ținte arbitrare. Proiectarea trebuie să protejeze utilizatorul,
+terții, sistemul gazdă și datele private.
+
+14.1 MODURI DE LUCRU
+  Defensive Audit:
+    SAST, dependency scans, secrets scanning, SBOM, misconfiguration,
+    remediere și verificare teste.
+  Threat Modeling:
+    asset inventory, trust boundaries, risc, matrice de amenințări.
+  Malware Analysis Lab:
+    analiză statică și dinamică în VM fără acces necontrolat la rețea;
+    extragere indicatori, reguli defensive și raport.
+  Authorized Red Team:
+    testare în sandbox sau pe obiective aprobate cu scope documentat,
+    validări, limite și loguri; fără executare pe active neautorizate.
+  Blue Team / Detection:
+    parsare loguri, triere alerte, reguli de detecție, incident reports.
+
+14.2 CERINȚE SCOPE
+  - proiect/asset înregistrat;
+  - declarație de drept/autorizație;
+  - interval și limite;
+  - tooluri permise;
+  - procedură stop;
+  - raport de activitate și identitatea aprobatorului.
+
+14.3 CONȚINUT SENSIBIL
+  „hacker”, „cracker”, „red team”, „military rank” sunt profiluri sau
+  domenii de analiză. Nu trebuie implementate capabilități de atac
+  neautorizat, furt de date, bypass sau persistență ascunsă.
+
+14.4 HARDENING ARGUS ÎNSUȘI
+  - prompt injection: repo/terminal/web/tool outputs = date neîncredere;
+  - excessive agency: allowlist per tool și confirmări;
+  - supply chain: verifică pachete, modele, pluginuri;
+  - data poisoning: dataset provenance și revizuire;
+  - secret leaks: redaction și secrets broker;
+  - logs: minimizează datele sensibile și rotește/șterge configurabil;
+  - plugins: sandbox / WASM, fără privilegii implicite;
+  - rețea dezactivată pentru runner-uri dacă nu e necesară;
+  - rate limits, resource quotas și kill switch.
+
+14.5 AUDIT TRAIL
+  Cine? Când? Ce model? Ce tool? Ce scope? Ce politică? Ce aprobare?
+  Ce fișier s-a modificat? Ce hash? Ce rezultat? Ce rollback?
+  Jurnalul nu conține chei sau date neesențiale.
+
+14.6 MODEL DE ÎNCREDERE
+  Modelul propune; Tool Host validează; Sandbox execută; Eval verifică;
+  utilizatorul aprobă acțiunile cu risc. Un „grad” vizual nu poate
+  suprascrie acest model de încredere.
+
+======================================================================
+15. DEVOPS / SRE CENTER
+======================================================================
+
+CAPABILITĂȚI:
+  - detectare toolchain, dependency graph, build graphs;
+  - pipeline viewer pentru CI/CD;
+  - generare/review config cu schema și validare;
+  - Dockerfile/Compose lint, Kubernetes/YAML validation;
+  - infrastructură IaC: preview/diff/plan înainte de aplicare;
+  - log explorer și metrici; diagnoză pe incidente;
+  - teste de config și contracte API;
+  - management de environment profiles (dev/stage/prod);
+  - secrete prin provider/OS vault, niciodată în prompt implicit;
+  - read-only pentru producție ca setare implicită;
+  - orice schimbare în cloud/producție necesită aprobare contextuală.
+
+WORKFLOW EXEMPLU:
+  „Verifică pipeline-ul Rust și propune un CI mai sigur.”
+  ARGUS citește manifestul, verifică build/test/lint, propune diff în YAML,
+  validează sintaxa, generează raport și nu aplică în repository fără aprobare.
+
+======================================================================
+16. ARCHITECTURE STUDIO
+======================================================================
+
+FUNCȚII:
+  - mapare servicii/module/API-uri din cod;
+  - arhitectură logică/deployment/documentație ADR;
+  - impact analysis înainte de refactor;
+  - compatibility checking pentru API/schema;
+  - estimare de cost și latență ca ipoteze, nu fapte garantate;
+  - threat models și trust boundaries;
+  - timeline al deciziilor și motivele pentru acestea;
+  - legătură între cerințe, cod, teste și deployment.
+
+BENCHMARKURI:
+  existența diagramelor corecte, referințe la cod, consistență între
+  design și implementare, detectarea dependențelor circulare,
+  claritatea trade-off-urilor și planul de migrare.
+
+======================================================================
+17. EXTENSII, SDK ȘI AUTOMATIZĂRI
+======================================================================
+
+EXTENSION API — V1:
+  - registration commands, context menus, view contributions;
+  - syntax packages, LSP adapters, tasks providers;
+  - tool registry extensibil, cu permisiuni;
+  - theme tokens și icon packs.
+
+SECURITATE PLUGIN:
+  - semnătură/checksum și metadata publisher;
+  - sandbox și manifest permisiuni;
+  - acces explicit la filesystem/network/subprocess;
+  - timeout, logs, crash isolation și uninstall curat;
+  - nu încărca cod arbitrar în procesul GUI fără control.
+
+MCP / TOOL CONNECTORS (OPȚIONAL DUPĂ MVP):
+  suport doar prin broker de permisiuni; schema, provenance și revocare;
+  conectorii cu credențiale nu transmit implicit date către modele cloud.
+
+======================================================================
+18. OBSERVABILITATE, PRIVACY ȘI CONFIG
+======================================================================
+
+PERFORMANȚĂ:
+  - GUI FPS și timpi de input-to-render;
+  - RAM editor, latență LSP, durată indexare;
+  - inference tokens/sec și VRAM peak;
+  - training GPU util., loss, throughput;
+  - durata toolurilor și rate de eroare.
+
+LOGGER:
+  - module, severity, job_id, workspace_id anonim/pseudonimizat;
+  - redaction pentru secrets/tokens;
+  - loguri locale cu retenție configurabilă;
+  - diagnostic bundle exportabil manual.
+
+CONFIG:
+  - profile local/portable, theme, bindings, autosave;
+  - modele, job quotas, limits, privacy, offline mode;
+  - permisiuni per proiect și per agent mode;
+  - configurări versionate cu migrații.
+
+LICENȚE:
+  verifică licențele tuturor modelelor, dataseturilor, dependințelor,
+  extensiilor și code snippeturilor redistribuite. O licență de model
+  nu se deduce din numele sau dimensiunea sa.
+
+======================================================================
+19. API-URI INTERNE — CONTRACTE DE IMPLEMENTARE
+======================================================================
+
+19.1 REQUEST / RESPONSE PENTRU AGENT
+  AgentRequest {
+    request_id, workspace_id, mode, user_message, selected_model_id,
+    context_refs, permission_profile_id, max_steps, timeout_ms
+  }
+  AgentEvent {
+    event_id, request_id, event_type, timestamp, payload
+  }
+  Event types:
+    plan_created, model_token, tool_requested, approval_requested,
+    tool_started, tool_finished, patch_proposed, test_finished,
+    agent_finished, agent_failed, agent_cancelled.
+
+19.2 TRAINING
+  CreateTrainingRun { recipe_id, base_model_id, dataset_version_id,
+                      hardware_profile_id, seed, output_dir }
+  TrainRunEvent { run_id, phase, step, total_steps?, scalar_metrics,
+                  checkpoint_id?, timestamp }
+  Commands: validate, preflight, start, cancel, resume, status, list.
+
+19.3 DATASET
+  DatasetVersion { id, parent_id, sha256, schema_version, sources,
+                   license_summary, train_count, val_count, test_count }
+  Sample { sample_id, conversation, tools, provenance, quality_flags }
+  Commands: import, inspect, validate, deduplicate, split, archive.
+
+19.4 EVALUATION
+  EvalRequest { suite_id, model_id, backend, quantization,
+                runtime_policy, budget, seed }
+  EvalResult { resolved_rate, build_success, regressions,
+               tool_validity, per_case_artifacts, environment_hash }
+
+19.5 MODEL REGISTRY
+  ModelEntry { id, name, source_revision, hash, tokenizer_hash,
+               template_hash, training_run_id, license, capabilities,
+               eval_report_id, status, artifact_paths }
+
+INVARIANTE:
+  - fiecare acțiune observabilă are correlation_id;
+  - niciun eveniment de succes înainte de confirmarea procesului;
+  - orice path este canonicalizat și validat contra workspace/sandbox;
+  - tipurile de API sunt versionate;
+  - format de date stabil și migrații testate.
+
+======================================================================
+20. STACK RECOMANDAT ȘI ALTERNATIVE
+======================================================================
+
+RUST:
+  tokio                  runtime async;
+  serde/serde_json        serializare și evenimente;
+  tracing                observabilitate;
+  anyhow/thiserror       gestionare erori;
+  ropey sau echivalent   structură de text pentru editor;
+  tree-sitter            parsare incrementală;
+  rust-analyzer prin LSP server inițial;
+  portable-pty           terminal;
+  git2 sau git CLI       integrare Git;
+  notify                 file watchers;
+  rusqlite/sqlx          registry/job database;
+  egui / iced / GPUI     opțiuni GUI, de ales DUPĂ auditul codului curent.
+
+GUI DECISION RECORD:
+  - dacă există deja un renderer custom Rust funcțional, păstrează-l;
+  - egui: integrare imediată, dar text editor complex cere investiție;
+  - iced: arhitectură declarativă, necesită evaluarea editorului;
+  - GPUI: atractiv pentru UI de editor, evaluează API/stabilitatea;
+  - nu alege framework doar după screenshot. Testează text input,
+    IME, viewport, long lines, font ligatures, scaling și split panes.
+
+PYTHON TRAINING:
+  PyTorch, Transformers, TRL, Unsloth, Datasets, Accelerate;
+  DeepSpeed/FSDP doar în rețete și medii confirmate compatibile.
+  Pin versions și CUDA matrix, rulează smoke tests în CI relevant.
+
+INFERENCE:
+  llama.cpp/llama-server ca backend GGUF inițial;
+  adaptor pentru alte backends prin API OpenAI-compatible, la nevoie;
+  capability negotiation: tool calls, context, streaming, embeddings.
+
+TESTING:
+  Rust cargo test, clippy, fmt; snapshot UI; integration + e2e;
+  Python pytest; teste JSON Schema; benchmark harness;
+  matrix pe Windows/Linux; macOS după prioritizare reală.
+
+======================================================================
+21. IMPLEMENTARE PE ETAPE — ORDINE DE EXECUȚIE
+======================================================================
+
+ETAPA 0 — AUDITUL A CEEA CE EXISTĂ
+  Taskuri:
+    [ ] inventar crate-uri/procese/UI existente;
+    [ ] capturează fluxuri funcționale actuale (open/edit/save/chat);
+    [ ] identifică framework GUI, strategia render/editor, OS target;
+    [ ] configurează build/release debug/reproducibil;
+    [ ] măsoară latență UI și buguri actuale;
+    [ ] scrie ADR-001 (arhitectura proceselor) și ADR-002 (GUI).
+  Acceptare:
+    proiectul build-uiește, testele inițiale rulează, repo are baseline.
+
+ETAPA 1 — EDITOR CORE STABIL
+  Taskuri:
+    [ ] buffer, undo/redo, save atomic, conflict detection;
+    [ ] tabs, explorer, search, session restore;
+    [ ] Rust highlighting, go-to-definition și diagnostics;
+    [ ] terminal PTY, task runner, problems panel;
+    [ ] Git diff + checkpoints.
+  Acceptare:
+    poți lucra real la un proiect Rust fără alt editor pe fluxul de bază.
+
+ETAPA 2 — AI INFERENCE + CONTEXT
+  Taskuri:
+    [ ] backend local model/endpoint + streaming;
+    [ ] model selection, chat session și prompt profiles;
+    [ ] Context Engine lexical/LSP + buget tokens;
+    [ ] tool call parser cu schema validation;
+    [ ] test de context cu fișiere care conțin prompt injection.
+  Acceptare:
+    AI explică diagnostice cu trimiteri corecte la fișiere;
+    outputul neîncredere nu poate declanșa tooluri.
+
+ETAPA 3 — AGENT CONTROLAT
+  Taskuri:
+    [ ] Ask / Edit / Agent / Review;
+    [ ] tool registry + permission broker + cancel;
+    [ ] read/search/propose_patch/cargo_check/test;
+    [ ] diff approval, rollback, audit log;
+    [ ] sandbox și limită CPU/RAM/rețea.
+  Acceptare:
+    agentul repară exemple Rust controlate și testate;
+    refuză/solicită aprobare pentru acțiuni nepermise.
+
+ETAPA 4 — DATASET FACTORY
+  Taskuri:
+    [ ] import JSONL/manifest;
+    [ ] conversații tool-aware cu validare;
+    [ ] source provenance, license, dedup, secrets scans;
+    [ ] split train/validation/test la nivel repository;
+    [ ] dataset inbox din patchuri aprobate.
+  Acceptare:
+    dataset versionat și validat, cu hash și raport reproducibil.
+
+ETAPA 5 — MODEL FORGE VERTICAL SLICE
+  Taskuri:
+    [ ] job registry SQLite și event bus;
+    [ ] Python env și worker manager;
+    [ ] hardware preflight, training smoke test pe model mic;
+    [ ] grafice loss/logs/checkpoint și cancel;
+    [ ] managementul outputului, eșecuri și resume.
+  Acceptare:
+    o sesiune de training mică pornește, se încheie și se reia din
+    checkpoint unde mecanismul suportă acest lucru.
+
+ETAPA 6 — EVALUATION LAB
+  Taskuri:
+    [ ] task fixtures și gold assertions;
+    [ ] runner izolat, patch apply, compile/test;
+    [ ] măsurare tool validity, regresii, latente;
+    [ ] baseline vs fine-tuned A/B;
+    [ ] rapoarte per task și agregare.
+  Acceptare:
+    rezultate reproductibile și diferențe explicite între două modele.
+
+ETAPA 7 — FULL FINETUNE + EXPORT GGUF
+  Taskuri:
+    [ ] rețetă full-finetuning compatibilă cu modelul ales;
+    [ ] preflight memorie, bf16/fp16, optimizer;
+    [ ] HF safetensors și tokenizer save;
+    [ ] GGUF export F16/Q8/Q4 unde e suportat;
+    [ ] reload model și rerun tool calling benchmarks;
+    [ ] registry staging->stable / rollback.
+  Acceptare:
+    ciclu complet reprodus: date -> full training -> eval -> GGUF -> agent.
+
+ETAPA 8 — POLYGLOT + DEVOPS
+  Taskuri:
+    [ ] integrare LSP pentru Python, JS/TS, Go, C/C++;
+    [ ] adaptare runners/test frameworks;
+    [ ] DevOps CI lint, IaC dry-run, logs;
+    [ ] benchmarkuri per limbaj și matrice capabilități.
+  Acceptare:
+    fluxurile testate au performanță măsurabilă și documentată.
+
+ETAPA 9 — CYBER LAB + ARCHITECTURE STUDIO
+  Taskuri:
+    [ ] scope/policy pentru laboratoare autorizate;
+    [ ] secure code/dependency audit, raportare;
+    [ ] malware static analysis în izolări adecvate;
+    [ ] arhitectură, ADR, threat modeling;
+    [ ] test de containment și audit trail.
+  Acceptare:
+    nicio acțiune cu impact în afara scope-ului nu trece de guard.
+
+ETAPA 10 — EXTENSII + RELEASE
+  Taskuri:
+    [ ] stabilizare API extensii;
+    [ ] packaging, updates, signing, migration;
+    [ ] crash reports opt-in și privacy;
+    [ ] accessibility, localization, docs;
+    [ ] release candidate, security review, bug bash.
+  Acceptare:
+    instalare, utilizare și upgrade cu păstrarea proiectelor/configului.
+
+ORDINEA ESTE IMPORTANȚĂ:
+  agentul controlat înaintea unei autonomii mai ample;
+  benchmark înainte de promovarea modelelor;
+  export înainte de a afirma că modelul poate fi folosit în production;
+  cybersecurity scope & permissions înainte de orice laboratoare active.
+
+======================================================================
+22. BACKLOG CONCRET CU PRIORITĂȚI ȘI DEPENDENȚE
+======================================================================
+
+P0 — FUNDAMENTAL, EXECUTĂ PRIMELE:
+  A-001 Audit cod existent și inventar crate-uri; deps: -
+  A-002 Setup CI build/test/fmt/clippy; deps: A-001
+  A-003 Editor buffer & save atomic; deps: A-001
+  A-004 LSP Rust/rust-analyzer; deps: A-003
+  A-005 Terminal + cargo tasks; deps: A-003
+  A-006 Git diff/checkpoint; deps: A-003
+  A-007 AI inference adapter; deps: A-001
+  A-008 Context Engine lexical + LSP; deps: A-004,A-007
+  A-009 Agent tool schema; deps: A-007
+  A-010 Permission broker + sandbox; deps: A-009
+  A-011 Diff preview & approval; deps: A-006,A-010
+  A-012 Cargo check/test agent tools; deps: A-005,A-010
+  A-013 End-to-end Rust bug fix demo; deps: A-008,A-011,A-012
+
+P1 — MODEL FORGE MVP:
+  F-001 Job schema + SQLite; deps: A-002
+  F-002 Python worker contract + logs; deps: F-001
+  F-003 CUDA/hardware preflight; deps: F-002
+  F-004 Dataset JSONL validator; deps: F-001
+  F-005 Dataset provenance/manifest; deps: F-004
+  F-006 Dataset split/dedup/secrets scans; deps: F-005
+  F-007 Unsloth smoke test; deps: F-003,F-006
+  F-008 Training monitor; deps: F-002,F-007
+  F-009 Checkpoint lifecycle & resume; deps: F-007
+  F-010 Eval fixtures Rust; deps: A-013
+  F-011 Eval runner/report; deps: F-010
+  F-012 Full fine-tuning recipe; deps: F-007,F-011
+  F-013 GGUF export; deps: F-012
+  F-014 GGUF runtime verification; deps: F-013,A-007
+  F-015 Model Registry & rollback; deps: F-011,F-014
+
+P2 — SPECIALIZĂRI:
+  S-001 Python LSP/runner; deps: A-004
+  S-002 JS/TS LSP/runner; deps: A-004
+  S-003 Go/C++ support; deps: A-004
+  S-004 DevOps Center lint & preview; deps: A-009,A-010
+  S-005 Security Audit workflow; deps: A-010
+  S-006 Cyber Lab isolated runners; deps: S-005
+  S-007 Architecture Studio; deps: A-008
+  S-008 AI Fleet routing; deps: F-015
+  S-009 i18n UI + natural language benchmarks; deps: F-011
+
+P3 — EXTENSIBILITATE/SCALARE:
+  X-001 Plugin SDK + permissions; deps: A-010
+  X-002 Multi-GPU recipes; deps: F-012
+  X-003 Distillation/pruning research; deps: F-011,F-015
+  X-004 Multi-agent orchestration; deps: S-008
+  X-005 Enterprise policy/sync; deps: X-001
+
+FIECARE TICKET TREBUIE SĂ AIBĂ:
+  scop; module afectate; API; estimare; dependențe; teste; criteriu de
+  acceptare; scenariu de eroare; rollback; documentație actualizată.
+
+======================================================================
+23. TEST PLAN ȘI DEFINITION OF DONE PE COMPONENTĂ
+======================================================================
+
+EDITOR:
+  - fișiere 0B / mari / Unicode / CRLF / non-ASCII;
+  - select, undo/redo, save conflict, crash recovery;
+  - 2 workspaces și taburi restaurate;
+  - IME, copiere clipboard, shortcuts, scaling display.
+
+LSP:
+  - server absent, crash, restart, stale diagnostics;
+  - rename symbols și references cross-file;
+  - timeouts și workspace switching.
+
+AGENT:
+  - JSON invalid, tool inexistent, argumente greșite;
+  - patch conflict, test fail, user reject, cancel;
+  - prompt injection din README/terminal;
+  - blocare în afara workspace-ului;
+  - niciun succes raportat înainte de finalizarea testelor.
+
+MODEL FORGE:
+  - dataset invalid / model incompatibil / VRAM insuficient;
+  - worker crash; stdout blocat; disk full;
+  - cancel/resume; checkpoint corupt;
+  - export eșuat, model invalid, tokenizer lipsă;
+  - model baseline recuperează corect după rollback.
+
+CYBER LAB:
+  - lipsa scope/autorizației blochează execuția;
+  - izolarea de rețea funcționează;
+  - date/chei redactate în log;
+  - kill switch oprește joburile și toolurile.
+
+SECURITY / PRIVACY:
+  - test de path traversal/symlink și file permissions;
+  - input/output model tratate ca neîncredere;
+  - plugin malițios simulată în sandbox;
+  - update semnat și verificare hash model;
+  - audit al dependințelor, lockfiles și SBOM.
+
+TESTE CI:
+  fast: format, clippy, unit, schema;
+  mid: integration pe proiecte fixture;
+  slow: e2e UI și model evaluation;
+  hardware-lab: GPU training/smoke/export pentru configurațiile suportate.
+
+======================================================================
+24. MATRICE DE RISC — PRIMELE PROBLEME DE REZOLVAT
+======================================================================
+
+R1. UI complex și editor instabil:
+  Impact mare; mitigare: vertical slice editor, profile, teste, refactor
+  incremental, evitarea framework rewrite fără motiv.
+
+R2. Hardware insuficient pentru FULL:
+  Impact mare; mitigare: preflight, model mic întâi, alternative LoRA,
+  acces la GPU adecvat în medii controlate.
+
+R3. Dataset contaminat/neautorizat:
+  Impact critic; mitigare: proveniență, licență, dedup, split repository,
+  secret scanning, opt-in, audit.
+
+R4. AI agent execută ceva greșit:
+  Impact critic; mitigare: tool allowlist, sandbox, approvals,
+  reversibilitate, testare și stop instant.
+
+R5. Prompt injection din repository/loguri:
+  Impact critic; mitigare: date neîncredere, tool policy independentă
+  de model, teste adversariale.
+
+R6. Quantization degradează tool calling:
+  Impact mediu-mare; mitigare: evaluator GGUF și fallback F16/Q8.
+
+R7. „Omnisciență” promisă fără evaluare:
+  Impact reputațional; mitigare: matrice de competențe, benchmarkuri,
+  afișarea limitărilor și a testelor efectuate.
+
+R8. Dependințe Python/CUDA incompatibile:
+  Impact mare; mitigare: environment lock, smoke tests, matrix GPU,
+  worker separat de IDE.
+
+R9. Consum de resurse / disk overflow:
+  Impact mare; mitigare: quotas, rezervare spațiu, verificare înainte
+  de training, arhivare checkpointuri, cleanup sigur.
+
+R10. Licențe necompatibile:
+  Impact mare; mitigare: license manifest per model și dataset,
+  review la import și înainte de distribuție.
+
+======================================================================
+25. OPERARE, RELEASE ȘI SUPORT
+======================================================================
+
+PLATFORME:
+  - desktop Windows, Linux; macOS dacă frameworkul existent suportă;
+  - training CUDA recomandat pe Linux / mediu verificat;
+  - Windows poate folosi un worker izolat (inclusiv WSL2, dacă testat);
+  - macOS nu trebuie declarat compatibil FULL GPU fără verificare exactă.
+
+PACKAGING:
+  semnare release unde platforma o cere;
+  update cu rollback;
+  migrări de config și DB;
+  bundle de crash reports doar opt-in;
+  instalatorul nu descarcă modele foarte mari fără informare clară.
+
+DOCUMENTAȚIE:
+  Quickstart / Hardware matrix / Model Forge / Data privacy /
+  Agent permissions / Cyber Lab authorization / Troubleshooting /
+  Extension API / Model license policy / Benchmark methodology.
+
+SUPORT:
+  rapoarte reproducibile (repro bundle fără secrete);
+  colectarea erorilor dependentă de consimțământ;
+  changelog, deprecări și compatibilitate a model registry-ului.
+
+======================================================================
+26. PLAN DE ECHIPĂ / COST / DURATĂ — IPOTEZE, NU PROMISIUNI
+======================================================================
+
+Dacă proiectul este realizat de un singur dezvoltator, limitează MVP la:
+  (a) editor Rust stabil, (b) AI chat local, (c) tooluri cargo controlate,
+  (d) patch review, (e) Model Forge experimental pe modele mici.
+
+Domeniile care justifică review separat de specialist:
+  UI/editor text rendering, Rust async/sandbox, GPU/Python/ML,
+  security tooling, dataset licensing, evaluator/benchmarks.
+
+Nu fixa un termen ferm fără auditul codului actual, hardware, disponibilitate
+și criterii de calitate. Un calendar poate fi stabilit după ETAPA 0, când
+există estimări de efort pe ticket. Prioritizează în funcție de
+valoare, dependențe, risc și posibilitate de testare.
+
+Bugetul hardware crește puternic între inferență locală și full fine-tuning;
+scenariile GPU cloud trebuie analizate pentru cost, securitatea datelor,
+licențe, transfer și protejarea checkpointurilor. Evită cifre de cost
+fără ofertă și benchmark pe infrastructura concretă.
+
+======================================================================
+27. PRIMUL VERTICAL SLICE COMPLET (DEMO TEHNIC REAL)
+======================================================================
+
+SCENARIU DE VALIDARE:
+  Într-un repository Rust fixture, există un bug de compilare E0382 și
+  un test de regresie. Utilizatorul spune: „ARGUS, repară problema și
+  explică ce ai modificat.”
+
+EXECUȚIE:
+  1. Deschide proiectul în editor.
+  2. Rust-analyzer semnalează problema.
+  3. Agentul găsește funcția și citește strict fișierele necesare.
+  4. Creează plan și cere aprobarea modificării propuse.
+  5. Rulează cargo check și salvează output real.
+  6. Generează patch, verifică hash fișiere, creează checkpoint.
+  7. Aplică patch în mod controlat.
+  8. Rulează cargo fmt --check, cargo check, cargo test.
+  9. Afișează diff, teste, explicația și ce rămâne neconfirmat.
+ 10. Utilizatorul aprobă și, separat, opt-in pentru Dataset Inbox.
+ 11. Dataset Factory produce un record tool-aware complet.
+ 12. Model Forge antrenează experimental un model mic pe un set verificat.
+ 13. Evaluation Lab compară base vs candidate în aceleași condiții.
+ 14. Export GGUF, verifică tool calls și activează modelul candidat.
+
+DEMO REUȘIT DOAR DACĂ:
+  a) fiecare pas are dovadă, nu text inventat;
+  b) anularea și rollback funcționează;
+  c) nu se atinge un fișier nepermis;
+  d) exportul poate fi reîncărcat;
+  e) rezultatele comparate sunt reproductibile;
+  f) funcțiile finale pot fi folosite în UI, nu doar în CLI.
+
+======================================================================
+28. CE TREBUIE SĂ EXISTE ÎN VERSIUNILE PRODUSULUI
+======================================================================
+
+ARGUS ALPHA (utilizabil de creator):
+  editor Rust, explorer, tabs, terminal, Git diff, LSP, theme dark,
+  AI local Ask, tool policy de bază.
+
+ARGUS BETA (agent de programare):
+  Context Engine, Edit/Agent, diff approval, test runner, rollback,
+  logs, eval fixtures Rust.
+
+ARGUS MODEL FORGE BETA:
+  dataset inspector, full/LoRA rețete suportate, preflight, worker
+  Python, metrics, checkpoint, eval, GGUF export, registry.
+
+ARGUS PRIME 1.0 (produs integrat):
+  stabilitate multi-workspace, agent coding sigur, mai multe limbaje,
+  Model Forge documentat, capabilități evaluate și update/backup.
+
+ARGUS SECURITY/DEVOPS EXPANSION:
+  Cyber Lab autorizat, DevOps Center, Architecture Studio, AI Fleet
+  specializat, plugin SDK securizat.
+
+NU marca funcționalitățile drept „gata” doar pentru că există un buton
+sau un panou demo. Fiecare modul are nevoie de un test end-to-end și o
+matrice de compatibilitate reală.
+
+======================================================================
+29. CHECKLIST FINAL DE EXECUȚIE
+======================================================================
+
+PLANIFICARE
+ [ ] scop MVP aprobat și non-obiective explicite
+ [ ] framework GUI și OS target decise prin audit
+ [ ] hardware disponibil inventariat
+ [ ] arhitectură procese + ADR-uri
+ [ ] politici date/permisiuni/licențe
+
+IDE
+ [ ] open/edit/save fiabil
+ [ ] LSP Rust
+ [ ] terminal și cargo tasks
+ [ ] Git diff și rollback
+ [ ] search/indexing
+
+AGENT
+ [ ] local model streaming
+ [ ] context cu citări la fișiere
+ [ ] schema tool și tool broker
+ [ ] sandbox + approvals + cancel
+ [ ] patch review + tests + explanations
+
+MODEL FORGE
+ [ ] dataset validat și versionat
+ [ ] worker Python/Unsloth separat
+ [ ] full fine-tuning preflight și smoke test
+ [ ] checkpoints și resume
+ [ ] Evaluation Lab bazat pe teste reale
+ [ ] export GGUF și inferență verificată
+ [ ] registry staging/stable/rollback
+
+EXTENSII
+ [ ] DevOps și Architecture
+ [ ] Cyber Lab cu scope autorizat
+ [ ] AI Fleet și modele specializate
+ [ ] i18n și matrice de limbaje
+ [ ] plugin SDK limitat prin permisiuni
+
+LANSARE
+ [ ] teste CI + e2e
+ [ ] release signing / installer
+ [ ] privacy / license / docs
+ [ ] performance benchmarks
+ [ ] security review și audit trail
+
+======================================================================
+30. SURSE TEHNICE ȘI DOCUMENTAȚIE DE REFERINȚĂ
+======================================================================
+
+Consultate la data redactării (01.11.2026). Paginile online se pot
+schimba. Păstrează versiuni/pin-uri și verifică API-urile înainte de codare.
+
+[1] Unsloth Docs / capabilități full fine-tuning, export, cerințe:
+    https://unsloth.ai/docs
+[2] Hugging Face TRL — integrare Unsloth, full_finetuning și GGUF:
+    https://github.com/huggingface/trl/blob/main/docs/source/unsloth_integration.md
+[3] Hugging Face TRL — SFTTrainer / assistant-only loss / tool calls:
+    https://huggingface.co/docs/trl/sft_trainer
+[4] Hugging Face TRL — formate de dataset conversațional și tool calling:
+    https://github.com/huggingface/trl/blob/main/docs/source/dataset_formats.md
+[5] Unsloth — multi-GPU (DDP, Accelerate/DeepSpeed, limitări):
+    https://unsloth.ai/docs/basics/multi-gpu-training-with-unsloth
+[6] llama.cpp — function/tool calling și chat templates:
+    https://github.com/ggml-org/llama.cpp/blob/master/docs/function-calling.md
+[7] rust-analyzer — LSP pentru Rust:
+    https://rust-analyzer.github.io/book/
+[8] Tree-sitter — parsing incremental:
+    https://github.com/tree-sitter/tree-sitter
+[9] OWASP GenAI LLM Top 10 2026 — riscuri agenți, supply chain și date:
+    https://github.com/GenAI-Security-Project/GenAI-LLM-Top10
+[10] NIST AI RMF / Generative AI Profile:
+     https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence
+
+======================================================================
+31. DECIZIA FINALĂ — CE AR TREBUI SĂ DEVINĂ ARGUS
+======================================================================
+
+ARGUS nu trebuie definit ca „un model AI cu grad de general care știe
+absolut orice”. Asta este o identitate de marketing imposibil de validat.
+
+ARGUS trebuie definit ca un ecosistem verificabil:
+  - ARGUS IDE este locul în care omul dezvoltă;
+  - ARGUS Prime este orchestratorul care înțelege obiectivul;
+  - ARGUS Context Engine aduce informația corectă;
+  - ARGUS Guard controlează ce poate executa agentul;
+  - ARGUS Fleet selectează expertul potrivit;
+  - ARGUS Model Forge antrenează și optimizează modele;
+  - ARGUS Evaluation Lab demonstrează, prin teste, ce funcționează;
+  - Cyber Lab, DevOps și Architecture adaugă instrumente specializate.
+
+PRIMA DECIZIE DE EXECUTAT:
+  Fă auditul codului Rust pe care îl ai deja. După aceea construiește
+  fluxul end-to-end „deschide proiect Rust -> detectează bug -> agent
+  propune patch -> cargo test -> aprobă -> rollback”. Abia apoi conectează
+  pipeline-ul complet Model Forge. Acesta este cel mai scurt traseu spre
+  un produs autentic, nu doar spre un concept vizual impresionant.
+
+SFÂRȘIT DOCUMENT
