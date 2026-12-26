@@ -1,0 +1,28 @@
+name: ARGUS
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: argus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+      - name: Biblioteci de sistem
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ pkg-config libcairo2-dev libx11-dev libgl-dev libasound2-dev fonts-dejavu-core xvfb
+      - name: Compilare
+        run: cargo build --locked --release --workspace
+      - name: Teste
+        run: cargo test --locked --release --workspace
+      - name: Prompt și captură fără model
+        run: |
+          target/release/argus-nativ --prompt | sha256sum | grep -q 9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a
+          xvfb-run -a -s "-screen 0 1600x1000x24" target/release/argus-nativ . --fara-model --captura editor.png
+          test -s editor.png
+      - name: Folosire la întâmplare
+        run: xvfb-run -a -s "-screen 0 1440x900x24" cargo test --locked --release -p argus-nativ -- random_use --ignored

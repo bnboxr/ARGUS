@@ -1,0 +1,163 @@
+[
+  {
+    "id": "whisper-tiny",
+    "name": "Whisper Tiny · multilingual",
+    "kind": "Transcribe",
+    "license": "MIT",
+    "assets": [
+      {
+        "repo": "ggerganov/whisper.cpp",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "file": "ggml-tiny.bin",
+        "size": 77691713,
+        "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
+      }
+    ]
+  },
+  {
+    "id": "whisper-base",
+    "name": "Whisper Base · multilingual",
+    "kind": "Transcribe",
+    "license": "MIT",
+    "assets": [
+      {
+        "repo": "ggerganov/whisper.cpp",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "file": "ggml-base.bin",
+        "size": 147951465,
+        "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+      }
+    ]
+  },
+  {
+    "id": "whisper-small-q5",
+    "name": "Whisper Small · Q5_1 · multilingual",
+    "kind": "Transcribe",
+    "license": "MIT",
+    "assets": [
+      {
+        "repo": "ggerganov/whisper.cpp",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "file": "ggml-small-q5_1.bin",
+        "size": 190085487,
+        "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+      }
+    ]
+  },
+  {
+    "id": "piper-ro-mihai",
+    "name": "Piper · Mihai · română",
+    "kind": "Speech",
+    "license": "Vezi fișa vocii",
+    "assets": [
+      {
+        "repo": "rhasspy/piper-voices",
+        "revision": "5041a7a49ae5b3a0f30e6837769eb03fdbb231bd",
+        "file": "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx",
+        "size": 63201294,
+        "sha256": "e0608bbbd53c80267c09ece681b09f5199f54e792356684c8073738e5f15d29f"
+      },
+      {
+        "repo": "rhasspy/piper-voices",
+        "revision": "5041a7a49ae5b3a0f30e6837769eb03fdbb231bd",
+        "file": "ro/ro_RO/mihai/medium/ro_RO-mihai-medium.onnx.json",
+        "size": 4877,
+        "sha256": "8cc0c9f077dc0cec3c25a6a055ec8046db8e40a2510591582f2c9c869f4bc47e"
+      }
+    ]
+  },
+  {
+    "id": "natural-ro",
+    "name": "Supertonic 3 · INT8 · română",
+    "kind": "Speech",
+    "license": "OpenRAIL-M (greutăți), MIT (cod)",
+    "archive": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+      "size": 128774318,
+      "sha256": "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"
+    },
+    "assets": [
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/duration_predictor.int8.onnx",
+        "size": 3700147,
+        "sha256": "c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db"
+      },
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/text_encoder.int8.onnx",
+        "size": 36416150,
+        "sha256": "c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff"
+      },
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/vector_estimator.int8.onnx",
+        "size": 78400833,
+        "sha256": "20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd"
+      },
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/vocoder.int8.onnx",
+        "size": 25991073,
+        "sha256": "e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152"
+      },
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/unicode_indexer.bin",
+        "size": 262144,
+        "sha256": "8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30"
+      },
+      {
+        "file": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11/voice.bin",
+        "size": 517168,
+        "sha256": "67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8"
+      }
+    ]
+  },
+  {
+    "id": "onnxruntime",
+    "name": "ONNX Runtime 1.24.1 · Linux x86_64",
+    "kind": "Runtime",
+    "license": "MIT",
+    "archive": {
+      "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.24.1/onnxruntime-linux-x64-1.24.1.tgz",
+      "size": 8115952,
+      "sha256": "9142552248b735920f9390027e4512a2cacf8946a1ffcbe9071a5c210531026f"
+    },
+    "assets": [
+      {
+        "file": "onnxruntime-linux-x64-1.24.1/lib/libonnxruntime.so.1.24.1",
+        "size": 22044576,
+        "sha256": "e5a7e3646718d8f1f8f52c8fcb770fe229ab44305caf3ea702d558e6e426c9aa"
+      },
+      {
+        "file": "onnxruntime-linux-x64-1.24.1/LICENSE",
+        "size": 1073,
+        "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+      }
+    ]
+  },
+  {
+    "id": "wake-argus",
+    "name": "Zipformer KWS 3.3M · INT8",
+    "kind": "Wake",
+    "license": "Apache-2.0",
+    "archive": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
+      "size": 17626723,
+      "sha256": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a"
+    },
+    "assets": [
+      {
+        "file": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+        "size": 4807159,
+        "sha256": "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678"
+      },
+      {
+        "file": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+        "size": 1063189,
+        "sha256": "f61ebd3eed3773a44d088d53dfae92dbb6aec4839f4dcaee2d402414741663a3"
+      },
+      {
+        "file": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+        "size": 163380,
+        "sha256": "eae9da0c7e1e6c6a3f4cc42d167899c388f6c6701b94cb96320e4f55df79624c"
+      }
+    ]
+  }
+]

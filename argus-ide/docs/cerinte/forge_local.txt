@@ -1,0 +1,171 @@
+ARGUS MODEL FORGE — SPECIFICAȚIE TEHNICĂ HYBRID AUTO V1.1
+Data: 2026-11-02 | Bază: ARGUS 4.5 -> ARGUS V3 Elite
+Înlocuiește politica remote_only=true din ARGUS_REMOTE_MODEL_FORGE_SPEC_V1_RO.txt pentru acest profil.
+Configurație implicită: training_mode=auto; provider=auto; method=auto; local_training_allowed=true; cloud_requires_approval=true; private_data_upload_requires_approval=true.
+Statut: specificație de proiectare, NU implementare verificată.
+
+1. OBIECTIV
+ARGUS Prime primește cereri vocale/text în română, înțelege ce model se dorește, verifică hardware-ul în timp real și constrângerile antrenării, prezintă alternative LOCAL/CLOUD/AUTO și execută numai opțiunea autorizată. Păstrează opțiune REMOTE_ONLY ca politică configurabilă, dar profilul implicit devine HYBRID AUTO. Antrenarea locală nu este impusă; cloud-ul nu este folosit tacit.
+
+2. PRINCIPII INVARIANTE
+- Decizia de fezabilitate este relativă la combinația (model, metodă, dataset, context_length, batch, optimizer, hardware), nu doar VRAM.
+- „Capabil” înseamnă probe + estimare cu marjă + dry-run, nu promisiune bazată pe numărul parametrilor.
+- „Necunoscut” se afișează explicit dacă hardware API, prețurile sau compatibilitatea nu pot fi probate.
+- Niciun upload al datelor private fără vizualizarea scope-ului, destinației și confirmare.
+- Nicio operație cloud cu cost fără plafon de cheltuieli și aprobare explicită.
+- Nicio tranziție local->cloud sau cloud->local în mijlocul jobului fără checkpoint portabil validat și noua aprobare; migrarea nu este garantată.
+- Informațiile hardware sunt păstrate local implicit. Configurații root/privilegii rămân în broker cu aprobare, nu la discreția avatarului.
+- Workerul care antrenează este separat de GUI. Training local e proces controlat, cu resurse și izolarea adecvată; training cloud este container versionat controlat prin adapter.
+
+3. ARHITECTURĂ
+argus-core-host: stare persistentă, identitate, audit, politici, IPC, event bus.
+argus-forge-orchestrator: planificarea antrenării și lifecycle; nu depinde de Tauri, Slint sau egui.
+argus-hardware-intelligence (AHIE): probe OS/GPU, compatibilitate runtime, telemetrie, consum și freshness.
+argus-training-planner: predicție memorie/timp, metoda auto, ranking local/cloud, dry-run, alternative.
+argus-local-executor: proces de training local, izolat și supervisat cu limite CPU/GPU/RAM/disk, restart/recovery.
+argus-remote-gateway: selecție provider, API auth, transfer dataset, remote job lifecycle, billing.
+argus-evaluation-service: verificare baseline/candidat și benchmarkuri cu held-out dataset.
+argus-model-registry: identitate model, artefact, semnături/hash, lineage, promotion gate, rollback.
+argus-voice-presence: comenzi vocale RO, STT/TTS selectabil, confirmări text și voce, avatar state events.
+argus-ui-contract: un singur contract IPC pentru Tauri Web și Slint Native, event replay.
+Python training workers: Unsloth când compatibil, apoi Transformers/TRL/PEFT/PyTorch; metode LoRA/QLoRA/full doar unde sunt susținute de hardware/model.
+
+4. AHIE — HARDWARE INTELLIGENCE ENGINE
+Culegere la start, la cerere și periodic în timpul jobului, cu timestamp, sursă și nivel de încredere:
+- OS/arch/kernel; CPU cores, flags și grad de încărcare; RAM totală/liberă, swap; disk liber + I/O; condiția termică unde disponibilă.
+- GPU vendor/model, VRAM totală/liberă, multi-GPU, driver/runtime (CUDA/ROCm/Metal/CPU), dtype bf16/fp16, compute capability unde e relevantă.
+- Procesori existenți, alte procese ce consumă VRAM, powermode/thermal throttling dacă sistemul permite citirea.
+- Compatibilitatea stackului Unsloth/PEFT/PyTorch și a modelului ales cu platforma reală.
+- Răspuns „indisponibil” dacă API hardware nu există; fără cifre inventate.
+- Telemetria de training nu trebuie să monitorizeze sau să divulge procese/fișiere private fără temei explicit.
+- Nu sunt executate comenzi root de detectare; orice diagnostice cu privilegii urmează politica de acces.
+
+5. PROFILUL CERERII DE TRAINING
+TrainingRequest: project_id, owner_id, goal, base_model_ref, revision, license, dataset_refs, train_val_test, context_length, target_metrics, method_policy(auto|lora|qlora|full), execution_policy(auto|local_only|cloud_only|prefer_local|prefer_cloud), max_duration, energy_thermal_limits, privacy_class, budget_cap, permitted_regions, export_formats, desired_inference_mode.
+Preflight: input validation, verificare licențe/date, dataset stats + PII scan, compatibilitate model/framework, probe hardware, peak-memory estimate cu marjă declarată, proiectarea checkpointului, cost interval local/cloud, dry-run mic fără alterarea datelor, recomandare motivată și alternative.
+Metoda auto nu trebuie să aleagă full training doar pentru că PC-ul are GPU. Default preferință: cea mai mică metodă care îndeplinește țintele evaluării; folosește LoRA/QLoRA când potrivite, full numai justificat.
+
+6. DECISION ENGINE
+Algoritm obligatoriu:
+1. Validează cererea și constrângerile (privacy, licență, cost, deadline).
+2. Detectează compatibilitățile reale, inclusiv versiuni de framework.
+3. Generează candidați: local LoRA/QLoRA/full, cloud LoRA/QLoRA/full, unde fiecare e suportat.
+4. Pentru fiecare candidat: estimate_peak_memory, reserved_headroom, expected_duration_range, monetary_cost_range, energy_thermal_risk, data_transfer_cost, privacy_risk, checkpoint_portability.
+5. Efectuează dry-run local mic sau preflight remote când disponibil și sigur.
+6. Exclude candidații incompatibili. Restul primesc scor cu explicație; preferința utilizatorului are prioritate față de cost/perf dacă este fezabilă.
+7. Dacă local nu încape: propune model mai mic, context mai mic, batch mai mic + accumulation, gradient checkpointing, optimizer mai eficient, LoRA/QLoRA sau cloud.
+8. Dacă se schimbă prețurile/hardware/dataset: invalidează estimarea veche și cere confirmare nouă când se schimbă costul/scope-ul.
+9. Niciun job plătit nu pornește automat doar pe baza recomandării.
+Nu folosi limite rigide de tip 8GB=7B capabil sau 24GB=70B capabil: depind de configurație. Evită timpul exact și costul exact fără cotație efectivă.
+
+7. EXPERIENȚA CONVERSAȚIONALĂ
+Dialog română text/vocal: intenție -> clarificare doar pentru parametri esențiali -> plan -> diagnostic hardware -> 2–3 opțiuni comparate -> cost/date -> aprobare -> execuție -> status live -> evaluare -> livrare.
+Răspuns în limbaj natural, cu link la dovezi: „Modelul acesta nu este fezabil local la setările curente: peak estimate X, VRAM disponibil Y; propun QLoRA cu context redus sau server Z.” X/Y/Z trebuie să provină din probe/cotații, nu din demo.
+Vocea nu poate autoriza cheltuieli sau transfer privat prin simpla detectare a cuvintelor; pentru operații cu impact, solicită confirmarea identității/sesiunii și acordul explicit.
+
+8. TRAINING LOCAL
+Executor Python în environment izolat și versionat, lansat de Rust Job Supervisor, non-root implicit. Preflight, checkpoint/resume, stdout/events, limite pentru CPU/GPU/RAM/disk, anulare și păstrarea logurilor. Protejează utilizarea obișnuită a PC-ului prin GPU/RAM headroom, throttling și pauză voluntară (dacă backend permite); abatere de la limite => avertizare sau stop controlat.
+No CPU full-finetune gigantic ascuns ca „local capable”; CPU-only poate fi permis pentru experimente mici, cu avertizare despre durată.
+
+9. TRAINING CLOUD
+Adapter per provider: capabilities, GPUs, regiuni, exportable artifacts, tarife/quota, auth method, idempotency, logs, cancellation, polling/webhook, storage, download, retention policies.
+Credențiale în OS keyring sau secret store, niciodată plaintext în loguri, configurație sau exporturi. Minim scopes; rotație/revocare.
+Dataset: fișiere validate și clasificate local, upload doar după accept, criptare în tranzit, manifest hashes, eventual client-side encryption unde furnizorul suportă; ștergere/retention verificabile.
+Cloud budget: preflight quote, max_spend, alert la praguri, refuz suplimentări fără acord, reconciliere cost facturat vs estimat; nu pretinde control perfect asupra billingului furnizorului.
+Jobs asincrone: created, waiting_approval, queued, provisioning, preparing, training, evaluating, exporting, verifying, downloadable, completed, failed, cancelled, stale; raw provider events + normalized events.
+
+10. RECOVERY ȘI MIGRARE
+Starea canonică a jobului în SQLite cu migrații versionate și WAL, idempotency keys, seq de evenimente, snapshots, outbox/inbox, replay la reconectare; loguri/artifact manifests pe storage persistent.
+La restart UI, Core continuă jobul. La restart Core, supervisor reinteroghează procesele locale și providerii; nu repetă submit-ul dacă există provider_job_id.
+La fail local (OOM/thermal): stop sigur și alternativă (reduce context / cloud). Reluarea în cloud numai dacă checkpointurile, arhitectura, optimizer state, reviziile de librării și accesul la dataset sunt compatibile, plus acord și cost nou. Altfel job nou din bază/adapter, niciodată „resume” fals.
+La fail remote: retry numai al operațiilor idempotente, reconciliation de billing, păstrează checkpointuri după politica de retenție.
+
+11. EVALUARE + EXPORT
+Dataset separat pentru train/val/test, fără leakage. Suite relevante pentru coding/security/DevOps, baseline vs candidat, scoruri cu intervale/limite explicite; regresiile blochează automat promovarea.
+Export: adapters (safetensors), model fuzionat unde licența și metoda permit, GGUF când arhitectura este suportată de toolchain, variante cuantizate, hashes SHA256, smoke-test de încărcare și inferență, proveniență completă, semnături unde suportate. Artifacts pot rămâne remote dacă sunt prea mari local.
+Status candidate -> evaluated -> promoted -> active; posibil rollback la versiunea anterioară. Nicio activare automată dacă evaluarea obligatorie a eșuat.
+
+12. CONTRACTE API/IPC
+POST /v1/forge/preflight (request) -> hardware_snapshot_id, recommendations[], limitations[], evidence[].
+GET /v1/forge/hardware -> samples cu source/timestamp/freshness și redacție de date.
+POST /v1/forge/plans -> plan_id, candidates[], estimated_cost_range, privacy_scope.
+POST /v1/forge/plans/{id}/approve -> approval_id, spending_cap, provider, storage_scope, expires_at.
+POST /v1/forge/jobs -> job_id, idempotency_key, selected_candidate, approval_id.
+GET /v1/forge/jobs/{id}; GET /v1/forge/jobs/{id}/events?after_seq=...; POST /v1/forge/jobs/{id}/cancel.
+GET /v1/forge/artifacts/{id}; POST /v1/forge/artifacts/{id}/promote; GET /v1/forge/provider-capabilities.
+Event envelope: version, id, seq, job_id, trace_id, at, source, kind, payload, confidentiality; backpressure, bounded queues, authentication, replay.
+Event types: hardware.probe.completed, preflight.completed, plan.recommended, approval.required, job.started, training.metrics, job.stale, job.failed, artifact.verified, model.promoted, avatar.state.changed.
+
+13. UI + AVATAR VIU
+Tauri și Slint trebuie să expună aceleași opțiuni LOCAL/CLOUD/AUTO, motivele deciziei, metricile real-time cu timestamps, progresul real, costul și starea jobului. Tema Tactical/Obsidian este independentă de execution mode.
+Avatar state machine Observing -> AssessingHardware -> Planning -> WaitingApproval -> Provisioning -> Training -> Evaluating -> Delivering -> Ready/Error. Micro-animații, lip sync opțional, reduced-motion, stare „unknown” dacă sursa de date lipsește. Nu se inventează valori.
+
+14. SECURITATE + CONFIDENȚIALITATE
+Workspace trust, egress allowlist, autentificare locală IPC, bearer tokens redacted, aprobare pentru acces la fișiere sensibile, scoping per job, logs redactate, least privilege, procese workeri izolate, checksum și scanare artefacte. Interzice upload implicit al repo-ului întreg sau al fișierelor de secrete. Afișează și aplică regiunea providerului, retenția și licența modelului/datasetului. Auth voice simplă nu înlocuiește aprobarea sensibilă.
+
+15. STRUCTURĂ PROPUSĂ ÎN REPOSITORY
+crates/argus-core-host/
+crates/argus-forge-api/
+crates/argus-hardware-intelligence/
+crates/argus-training-planner/
+crates/argus-job-supervisor/
+crates/argus-local-executor/
+crates/argus-remote-gateway/
+crates/argus-provider-adapters/
+crates/argus-dataset-service/
+crates/argus-evaluation-service/
+crates/argus-model-registry/
+crates/argus-voice-presence/
+workers/forge-python/ (unsloth, peft, trl, transformers, exporter GGUF)
+apps/argus-tauri/ și apps/argus-slint/
+tests/forge-hybrid/ și fixtures/; docs/hybrid-training/.
+Arborele este ținta de modularizare, nu cerința de a produce crate-uri fără cod funcțional; reutilizează src/studio.rs, assets/forge_backend.py și runtime-urile existente după audit și migrare incrementală.
+
+16. TESTE DE ACCEPTARE
+H-001 detectează corect GPU/VRAM libere și sursa/timestamp; indisponibil este N/A.
+H-002 drift de VRAM schimbă planul sau cere recalcularea.
+H-003 cerere fără compatibilitate Unsloth -> fallback PEFT/TRL motivat.
+H-004 calculul ține cont de model, dataset, context, batch, optimizer și headroom.
+H-005 dry-run eșuează OOM -> local nu primește statut „fezabil confirmat”.
+H-006 „local_only” nu creează job cloud sau upload.
+H-007 „cloud_only” nu lansează procese de training local.
+H-008 „auto” afișează opțiuni, cost, date și motiv.
+H-009 fără approval -> niciun GPU cloud plătit.
+H-010 dataset marcat privat -> refuz upload fără acord pe fișiere/regiune.
+H-011 worker local supraviețuiește restartului UI.
+H-012 job cloud reatașat corect după restart Core.
+H-013 duplicate submit/idempotency -> un singur job efectiv.
+H-014 cost cap depășit -> stop/avertizare conform contract; reconciliere factură.
+H-015 pierdere rețea -> stare stale, nu success inventat.
+H-016 local OOM -> sugestii și checkpoint verificat; migrare numai cu aprobare.
+H-017 checkpoint incompatibil -> migrarea este refuzată explicit.
+H-018 model candidat regresat -> promotion gate blochează activarea.
+H-019 export GGUF când suportat -> SHA256 + smoke test; altfel unavailable cu motiv.
+H-020 comanda vocală în română -> plan identic semantic cu textul, cu confirmări.
+H-021 avatarul arată stări din evenimentele reale și respectă reduce-motion.
+H-022 Tauri vs Slint -> aceleași date și stări IPC.
+H-023 scurgeri de token în loguri și UI -> zero în testul automat.
+H-024 driver/runtime GPU incompatibil -> avertisment, cloud sau alt stack, fără crash.
+H-025 preț indisponibil -> „cost necunoscut”, nu începe job plătit fără limită explicită.
+H-026 suspend/termic afectează trainingul local -> alarmă, throttling/stop sigur.
+H-027 repetarea restart UI/Core nu dublează execuția și nu pierde evenimente.
+H-028 test E2E: antrenare mică LOCAL cu model suportat, evaluare, export, hash.
+H-029 test E2E: antrenare mică CLOUD cu buget aprobat, evaluare, export, download.
+H-030 test E2E: comparație AUTO cu dovezi, selecție justificată și rezultatul verificat.
+
+17. ETAPE DE LIVRARE
+P0 păstrează baseline 4.5 și probele din QA; mapează funcționalitățile existente.
+P1 Core Host + SQLite + event bus + job recovery.
+P2 AHIE + compatibilitate + estimări și dry-run; UI preflight.
+P3 Local Executor cu limits/checkpoint și test E2E mic.
+P4 Remote Gateway + un adaptor real + buget + upload consent și test E2E.
+P5 AUTO planner și alternative explicabile; invalidare estimări stale.
+P6 Voice RO + avatar sincronizat cu evenimente, Tauri/Slint parity.
+P7 Evaluation Gate + Registry + export GGUF + rollback.
+P8 Hardening, accesibilitate, GPU/OS matrix, backup și release.
+
+18. RECOMANDĂRI SUPLIMENTARE PENTRU „IDE DE ELITĂ”
+Nu extinde simultan zeci de panouri goale. Prioritizează: agent de cod cu plan/patch/rollback/test; index semantic incremental cu citări fișier+linie; execuție securizată cu scopes; task DAG observabil; profiler și diagnostic unificat; model registry și evaluare; comenzi text/voce RO; avatar legat la evenimente, nu la spinner; actualizare/model download semnate și reproductibilitate. Fiecare feature trebuie să treacă probe E2E înainte de extindere.
+
+19. NOTĂ DE IMPLEMENTARE
+Versiunile API-urilor providerilor și suportul Unsloth/ROCm/Metal se validează la implementare, nu se presupun. Nu promite migrare între mașini sau reducere de memorie garantată. Proiectează costuri și timpi ca intervale, cu confidence și timestamp. Faceți un produs verificabil, nu doar unul spectaculos.
