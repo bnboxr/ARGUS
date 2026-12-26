@@ -288,7 +288,7 @@ fn note(v: &Value) -> Option<String> {
     })
 }
 impl App {
-    fn models_dir(&self) -> PathBuf {
+    pub(crate) fn models_dir(&self) -> PathBuf {
         recovery::base().join("models")
     }
     fn model_now(&self) -> Result<(PathBuf, String)> {

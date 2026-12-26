@@ -42,6 +42,7 @@ pub fn commands() -> Vec<(&'static str, &'static str)> {
         ("Git · revizuiește ramura cu modelul local", "review"),
         ("Securitate · inventarul bibliotecilor, CycloneDX", "sbom"),
         ("Căutare după sens · găsește codul cu propriile cuvinte", "sense"),
+        ("Calculatorul tău · procesor, memorie, placă video", "hardware"),
         ("Clapa închisă · lucrează mai departe sau ia pauză", "lid"),
         ("Reguli pentru comenzi · fișiere, rețea, memorie, timp", "rules"),
         ("Proiecte · deschide sau creează altul", "projects"),
@@ -232,6 +233,7 @@ pub fn commands() -> Vec<(&'static str, &'static str)> {
         ("Alege vocea ARGUS", "voices"),
         ("Comută ascultarea „Hey ARGUS”", "wake"),
         ("Comută întreruperea prin voce", "barge"),
+        ("Schimbă chipul: persoană sau litera A", "person"),
         ("Comută citirea răspunsurilor la mesajele scrise", "speaker"),
         ("Timpi de răspuns și voce", "metrics"),
         ("Preferințe de răspuns", "profile"),
@@ -738,6 +740,7 @@ impl App {
             "projects" => self.projects_action(s)?,
             "ssh" => self.ssh_action(s)?,
             "rules" => self.rules_action(s)?,
+            "hardware" => self.hardware_action(s)?,
             "lid" => self.lid_action()?,
             "background" => self.background_action(s)?,
             "sense" => self.sense_action(s)?,
@@ -1775,6 +1778,10 @@ impl App {
                 }
             }
             "reduce" => self.state.reduced = !self.state.reduced,
+            "person" => {
+                self.state.letter = !self.state.letter;
+                self.persist()?;
+            }
             "automodel" => {
                 self.state.no_model = !self.state.no_model;
                 self.auto = !self.state.no_model && !self.offline && self.ai.active.is_empty();

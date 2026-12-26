@@ -153,6 +153,7 @@ pub fn build(out: &Path) {
             });
         }
     });
+    let card = vulkan(out, limit);
     let mut objects = inputs
         .iter()
         .filter(|i| i.2.is_none())
@@ -183,9 +184,119 @@ pub fn build(out: &Path) {
             .arg(&whole));
         objects.push(whole);
     }
+    // The marker tells build.rs that the video card part is inside.
+    if card.is_empty() {
+        let _ = fs::remove_file(out.join("vulkan"));
+    } else {
+        fs::write(out.join("vulkan"), "").unwrap();
+    }
+    objects.extend(card);
     let lib = out.join("libargusllama.a");
     let _ = fs::remove_file(&lib);
     run(Command::new("ar").arg("rcs").arg(lib).args(objects));
+}
+/// The part for video cards. It needs glslc and the Vulkan and SPIR-V headers.
+/// Without them ARGUS is built only for the processor. `ARGUS_VULKAN=0` leaves
+/// it out and `ARGUS_VULKAN=1` makes a missing tool an error.
+fn vulkan(out: &Path, limit: usize) -> Vec<PathBuf> {
+    let wish = std::env::var("ARGUS_VULKAN").unwrap_or_default();
+    let glslc = std::env::var("ARGUS_GLSLC").unwrap_or_else(|_| "glslc".into());
+    let tool = Command::new(&glslc).arg("--version").output().map(|o| o.stdout).unwrap_or_default();
+    let include = std::env::var("ARGUS_VULKAN_INCLUDE").unwrap_or_else(|_| "/usr/include".into());
+    let ready = !tool.is_empty() && ["vulkan/vulkan.hpp", "spirv/unified1/spirv.hpp"].iter().all(|h| Path::new(&include).join(h).is_file());
+    assert!(ready || wish != "1", "Lipsesc glslc, libvulkan-dev sau spirv-headers");
+    if !ready || wish == "0" {
+        return vec![];
+    }
+    let src = Path::new("engine/ggml/src/ggml-vulkan").canonicalize().unwrap();
+    let shaders = src.join("vulkan-shaders");
+    let mut sources = fs::read_dir(&shaders).unwrap().map(|f| f.unwrap().path()).filter(|p| p.is_file()).collect::<Vec<_>>();
+    let mut code = fs::read_dir(&src).unwrap().map(|f| f.unwrap().path()).filter(|p| p.is_file()).collect::<Vec<_>>();
+    // Another compiler or another source gives another folder.
+    let latest = sources.iter().chain(&code).map(|p| p.metadata().unwrap().modified().unwrap()).max().unwrap();
+    let mark = format!("{}\n{latest:?}", String::from_utf8_lossy(&tool));
+    let dir = out.join("shaders");
+    if fs::read_to_string(dir.join("mark")).is_ok_and(|m| m != mark) {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(dir.join("spv")).unwrap();
+    let mut flags = vec![];
+    for (test, name) in [
+        ("coopmat", "COOPMAT"),
+        ("coopmat2", "COOPMAT2"),
+        ("coopmat2_decode_vector", "COOPMAT2_DECODE_VECTOR"),
+        ("integer_dot", "INTEGER_DOT"),
+        ("bfloat16", "BFLOAT16"),
+        ("float_e2m1", "FLOAT_E2M1"),
+        ("float_e4m3", "FLOAT_E4M3"),
+    ] {
+        let o = Command::new(&glslc)
+            .args(["-o", "/dev/null", "-fshader-stage=compute", "--target-env=vulkan1.3"])
+            .arg(shaders.join(format!("feature-tests/{test}.comp")))
+            .output()
+            .unwrap();
+        if o.status.success() {
+            flags.push(format!("-DGGML_VULKAN_{name}_GLSLC_SUPPORT"));
+        }
+    }
+    let maker = dir.join("gen");
+    let header = dir.join("ggml-vulkan-shaders.hpp");
+    if !header.is_file() {
+        run(Command::new("g++").args(["-std=c++17", "-O2", "-pthread"]).args(&flags).arg(shaders.join("vulkan-shaders-gen.cpp")).arg("-o").arg(&maker));
+        run(Command::new(&maker).arg("--output-dir").arg(dir.join("spv")).arg("--target-hpp").arg(&header));
+    }
+    sources.retain(|p| p.extension().is_some_and(|e| e == "comp"));
+    code.retain(|p| p.extension().is_some_and(|e| e == "cpp"));
+    sources.sort();
+    code.sort();
+    let all = sources.into_iter().chain(code).collect::<Vec<_>>();
+    let object = |p: &Path| dir.join(format!("{}.o", p.file_name().unwrap().to_string_lossy()));
+    let queue = Mutex::new(all.iter());
+    std::thread::scope(|scope| {
+        for _ in 0..limit {
+            scope.spawn(|| loop {
+                let Some(p) = queue.lock().unwrap().next() else {
+                    break;
+                };
+                let obj = object(p);
+                if obj.is_file() {
+                    continue;
+                }
+                let part = obj.with_extension("part");
+                let shader = p.extension().unwrap() == "comp";
+                let text = if shader { obj.with_extension("cpp") } else { p.clone() };
+                if shader {
+                    run(Command::new(&maker)
+                        .args(["--glslc", &glslc, "--source"])
+                        .arg(p)
+                        .arg("--output-dir")
+                        .arg(dir.join("spv"))
+                        .arg("--target-hpp")
+                        .arg(&header)
+                        .arg("--target-cpp")
+                        .arg(&text));
+                }
+                run(Command::new("g++")
+                    .args(["-std=c++17", if shader { "-O0" } else { "-O2" }, "-DNDEBUG", "-fPIC", "-w", "-ffunction-sections", "-fdata-sections", "-c"])
+                    .args(&flags)
+                    .args(["-Iengine/ggml/include", "-Iengine/ggml/src", "-I"])
+                    .arg(&dir)
+                    .arg("-I")
+                    .arg(&include)
+                    .arg(&text)
+                    .arg("-o")
+                    .arg(&part));
+                fs::rename(part, obj).unwrap();
+                if shader {
+                    let _ = fs::remove_file(text);
+                }
+            });
+        }
+    });
+    let _ = fs::remove_dir_all(dir.join("spv"));
+    fs::create_dir_all(dir.join("spv")).unwrap();
+    fs::write(dir.join("mark"), mark).unwrap();
+    all.iter().map(|p| object(p)).collect()
 }
 fn run(cmd: &mut Command) {
     assert!(cmd.status().unwrap().success(), "{cmd:?}");

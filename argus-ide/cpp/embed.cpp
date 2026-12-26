@@ -26,7 +26,8 @@ extern "C" void* arg_embed_open(const char* path,int threads,int limit,int* size
         llama_backend_init();
         auto e=std::make_unique<Embedder>();
         auto p=llama_model_default_params();
-        p.n_gpu_layers=0;
+        ggml_backend_dev_t none[]={nullptr};
+        p.devices=none;p.n_gpu_layers=0;
         e->model=llama_model_load_from_file(path,p);
         if(!e->model)return nullptr;
         // Some models have a table of positions and stop the program past its end.

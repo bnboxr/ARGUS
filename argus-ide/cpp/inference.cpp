@@ -5,6 +5,7 @@
 // by every agent through llama_memory_seq_cp. Its KV state is also written to
 // disk, so a restart does not evaluate the same 28k tokens again.
 #include "llama.h"
+#include "gpu.h"
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -110,6 +111,7 @@ struct Pool {
     int reserved[SEQUENCES]={};
     int precision=0;
     uint64_t cache_bytes=0;
+    Share gpu;
     bool qwen3=false,thinks=false,stored=false;
     std::atomic<int> ready{0},context{0},bits{0};
     std::atomic<uint64_t> pulse{0};
@@ -162,7 +164,9 @@ struct Pool {
         const uint64_t width=std::max(128,(llama_model_n_embd(model)+heads-1)/heads);
         const uint64_t kv=std::max(1,llama_model_n_head_kv(model));
         const uint64_t layers=std::max(1,llama_model_n_layer(model));
-        return len*layers*2*kv*((width+31)/32)*block;
+        // The part on the video card does not use the memory of the computer.
+        const uint64_t here=layers-std::min<uint64_t>(layers,gpu.layers);
+        return len*std::max<uint64_t>(1,here)*2*kv*((width+31)/32)*block;
     }
     std::string file()const{
         return snapshot.empty()?std::string():snapshot+"-"+std::to_string(precision)+"-"+std::to_string(prefix.size())+".kv";
@@ -493,7 +497,12 @@ extern "C" void* arg_model_load(const char* path,const char* master,const char* 
         pool->master=master;
         if(snapshot)pool->snapshot=snapshot;
         auto p=llama_model_default_params();
-        p.n_gpu_layers=0;p.progress_callback=progress;p.check_tensors=true;
+        struct stat st;
+        if(!stat(path,&st))pool->gpu=gpu_share(path,uint64_t(st.st_size));
+        // An empty list means only the processor, also when a card is open.
+        ggml_backend_dev_t only[]={pool->gpu.device,nullptr};
+        p.devices=only;
+        p.n_gpu_layers=pool->gpu.layers;p.progress_callback=progress;p.check_tensors=true;
         pool->model=llama_model_load_from_file(path,p);
         if(!pool->model||stop(nullptr))return nullptr;
         if(adapter&&*adapter&&!(pool->lora=llama_adapter_lora_init(pool->model,adapter))){*status=-14;return nullptr;}
@@ -552,6 +561,12 @@ extern "C" void arg_release_kv(void* raw){
     if(!e)return;
     std::lock_guard<std::mutex> g(e->pool->lock);
     if(e->pool->active.empty()&&e->pool->waiting.empty())e->pool->release();
+}
+extern "C" int arg_gpu_layers(const void* raw,int* of){
+    if(!raw)return 0;
+    const auto& g=static_cast<const Engine*>(raw)->pool->gpu;
+    if(of)*of=g.blocks+1;
+    return g.layers;
 }
 extern "C" int arg_reused(const void* raw){return raw?static_cast<const Engine*>(raw)->reused:0;}
 extern "C" int arg_context_len(const void* raw){return raw?static_cast<const Engine*>(raw)->pool->context.load():0;}

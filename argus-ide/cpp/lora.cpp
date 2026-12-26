@@ -148,6 +148,8 @@ extern "C" int arg_lora_train(const char* path,const char* adapter,const char* s
     llama_log_set([](ggml_log_level level,const char* text,void*){if(level==GGML_LOG_LEVEL_ERROR)fputs(text,stderr);},nullptr);
     llama_backend_init();
     auto mp=llama_model_default_params();
+    ggml_backend_dev_t none[]={nullptr};
+    mp.devices=none;
     mp.use_extra_bufts=false; // repacked weights have no backward pass
     llama_model_ptr model{llama_model_load_from_file(path,mp)};
     if(!model)return -1;

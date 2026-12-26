@@ -7,7 +7,9 @@ fn main() {
     for dep in ["engine", "cpp", "native_engine.rs", "build.rs"] {
         println!("cargo:rerun-if-changed={dep}");
     }
-    println!("cargo:rerun-if-env-changed=ARGUS_ENGINE_LIB");
+    for name in ["ARGUS_ENGINE_LIB", "ARGUS_VULKAN", "ARGUS_GLSLC", "ARGUS_VULKAN_INCLUDE"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
     let lib = if let Some(dir) = env::var_os("ARGUS_ENGINE_LIB") {
         PathBuf::from(dir)
     } else {
@@ -16,6 +18,10 @@ fn main() {
         dir
     };
     assert!(lib.join("libargusllama.a").is_file());
+    let card = lib.join("vulkan").is_file();
+    if !card {
+        println!("cargo:warning=ARGUS se compilează numai pentru procesor. Pentru plăci video instalează glslc, libvulkan-dev și spirv-headers.");
+    }
     for (name, src) in [
         ("canvas", "cpp/canvas.cpp"),
         ("render_liquid", "cpp/render/liquid.cpp"),
@@ -26,12 +32,14 @@ fn main() {
         ("render_panels", "cpp/render/panels.cpp"),
         ("render_text", "cpp/render/text.cpp"),
         ("render_pixels", "cpp/render/pixels.cpp"),
+        ("render_avatar", "cpp/render/avatar.cpp"),
         ("render_pdf", "cpp/render/pdf.cpp"),
         ("avc", "cpp/avc.cpp"),
         ("limits", "cpp/limits.cpp"),
         ("kernels", "cpp/kernels.cpp"),
         ("inference", "cpp/inference.cpp"),
         ("embed", "cpp/embed.cpp"),
+        ("gpu", "cpp/gpu.cpp"),
         ("forge", "cpp/forge.cpp"),
         ("lora", "cpp/lora.cpp"),
         ("speech", "cpp/speech.cpp"),
@@ -53,6 +61,7 @@ fn main() {
                 "-Iengine/ggml/src",
                 "-c"
             ])
+            .args(card.then_some("-DARGUS_VULKAN"))
             .arg(src)
             .arg("-o")
             .arg(&obj)
