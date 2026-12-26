@@ -1,5 +1,6 @@
 //! Linux resource accounting and UI pacing. Never runs a model.
 use super::*;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 pub const MIB: u64 = 1 << 20;
 pub const RESERVE: u64 = 704 * MIB;
@@ -11,6 +12,8 @@ pub struct Resources {
     pub threads: usize,
     pub inference_threads: i32,
     pub cgroup_remaining: Option<u64>,
+    /// Memory of a separate video card.
+    pub video: Option<u64>,
     pub cpu_dot_million_pairs_s: Option<u64>,
     pub read_probe: Option<crate::model_benchmark::Benchmark>,
 }
@@ -99,11 +102,71 @@ pub fn weak() -> bool {
     available().1 < 5 * 1024 * MIB
         || std::thread::available_parallelism().map_or(1, |v| v.get()) <= 2
 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Processor {
+    pub name: String,
+    pub threads: usize,
+    pub cores: usize,
+    /// Cores of the fast kind. The same as `cores` when there is one kind.
+    pub fast: usize,
+}
+fn span(s: &str) -> Vec<usize> {
+    s.trim()
+        .split(',')
+        .filter_map(|p| {
+            let (a, b) = p.split_once('-').unwrap_or((p, p));
+            Some(a.parse::<usize>().ok()?..=b.parse::<usize>().ok()?)
+        })
+        .flatten()
+        .collect()
+}
+/// Processors that this program may use, their cores and their kinds.
+pub fn processor(at: &Path) -> Processor {
+    let read = |p: String| fs::read_to_string(at.join(p)).unwrap_or_default().trim().to_owned();
+    let name = read("proc/cpuinfo".into()).lines().find_map(|l| l.strip_prefix("model name")?.split_once(':').map(|v| v.1.trim().to_owned())).unwrap_or_else(|| "necunoscut".into());
+    let allowed = read("proc/self/status".into()).lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:").map(span)).unwrap_or_default();
+    let mut cores = BTreeMap::<(String, String), u64>::new();
+    for c in &allowed {
+        let base = format!("sys/devices/system/cpu/cpu{c}");
+        let id = read(format!("{base}/topology/core_id"));
+        if id.is_empty() {
+            continue;
+        }
+        let speed = read(format!("{base}/cpufreq/cpuinfo_max_freq")).parse().unwrap_or(0);
+        let e = cores.entry((read(format!("{base}/topology/physical_package_id")), id)).or_default();
+        *e = speed.max(*e);
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(allowed.len().max(1));
+    let top = cores.values().copied().max().unwrap_or(0);
+    let slow = span(&read("sys/devices/cpu_atom/cpus".into()));
+    let fast = if slow.is_empty() {
+        // Small cores are much slower. A few percent between equal ones is normal.
+        cores.values().filter(|&&f| f * 4 >= top * 3).count()
+    } else {
+        let mut v = allowed.iter().filter(|c| !slow.contains(c)).map(|c| (read(format!("sys/devices/system/cpu/cpu{c}/topology/physical_package_id")), read(format!("sys/devices/system/cpu/cpu{c}/topology/core_id")))).collect::<Vec<_>>();
+        v.sort();
+        v.dedup();
+        v.len()
+    };
+    let n = cores.len().max(1);
+    Processor { name, threads, cores: if cores.is_empty() { threads } else { n }, fast: if cores.is_empty() || fast == 0 { n.max(threads) } else { fast } }
+}
+/// Threads for the model. Two threads of one core share its arithmetic, and a
+/// slow core makes the fast ones wait, so big computers count only fast cores.
+fn share(p: &Processor) -> i32 {
+    let n = if p.fast >= 4 { p.fast.min(p.threads) } else { p.threads };
+    n.saturating_sub(if n >= 8 { 2 } else { 1 }).clamp(1, 16) as i32
+}
 pub fn workers() -> i32 {
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-    cores
-        .saturating_sub(if cores >= 8 { 2 } else { 1 })
-        .clamp(1, 8) as i32
+    static ONCE: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    *ONCE.get_or_init(|| share(&processor(Path::new("/"))))
+}
+extern "C" {
+    fn arg_kernels() -> *const std::ffi::c_char;
+}
+/// The instruction set that the engine picked for this processor.
+pub fn kernel() -> String {
+    unsafe { std::ffi::CStr::from_ptr(arg_kernels()) }.to_string_lossy().into_owned()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DiskSpace {
@@ -212,6 +275,7 @@ pub fn detect(dir: &Path, probe: bool, stop: &AtomicBool) -> Result<Resources> {
         threads: std::thread::available_parallelism().map_or(1, |v| v.get()),
         inference_threads: workers(),
         cgroup_remaining: limit,
+        video: gpu::dedicated(dir),
         cpu_dot_million_pairs_s: speed,
         read_probe,
     })
@@ -307,5 +371,32 @@ mod tests {
     fn pressure() {
         assert!(requirement(396705472, 28, 40960, 4) < 2600 * MIB);
         assert!(requirement(396705472, 28, 40960, 8) > 3200 * MIB);
+    }
+    #[test]
+    fn threads_follow_the_kind_of_processor() -> Result<()> {
+        assert_eq!(span("0-3,8,10-11"), [0, 1, 2, 3, 8, 10, 11]);
+        let p = |threads, cores, fast| Processor { name: String::new(), threads, cores, fast };
+        // Two old cores, a laptop, one with small cores, a workstation, a server.
+        assert_eq!([p(2, 2, 2), p(8, 4, 4), p(20, 14, 6), p(32, 16, 16), p(128, 64, 64)].map(|p| share(&p)), [1, 3, 5, 14, 16]);
+        let at = std::env::temp_dir().join(format!("argus-procesor-{}", unique()));
+        let put = |p: &str, t: &str| -> Result<()> {
+            fs::create_dir_all(at.join(p).parent().unwrap())?;
+            Ok(fs::write(at.join(p), t)?)
+        };
+        put("proc/cpuinfo", "processor\t: 0\nmodel name\t: Procesor de probă\n")?;
+        put("proc/self/status", "Cpus_allowed_list:\t0-7\n")?;
+        for c in 0..8 {
+            // Two fast cores with two threads each and four small ones.
+            let (core, speed) = if c < 4 { (c / 2, 4_800_000) } else { (c, 2_000_000) };
+            put(&format!("sys/devices/system/cpu/cpu{c}/topology/core_id"), &core.to_string())?;
+            put(&format!("sys/devices/system/cpu/cpu{c}/topology/physical_package_id"), "0")?;
+            put(&format!("sys/devices/system/cpu/cpu{c}/cpufreq/cpuinfo_max_freq"), &speed.to_string())?;
+        }
+        let r = processor(&at);
+        assert_eq!((r.name.as_str(), r.cores, r.fast), ("Procesor de probă", 6, 2));
+        put("sys/devices/cpu_atom/cpus", "4-7")?;
+        assert_eq!(processor(&at).fast, 2);
+        fs::remove_dir_all(at)?;
+        Ok(())
     }
 }

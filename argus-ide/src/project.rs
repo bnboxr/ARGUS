@@ -57,6 +57,8 @@ pub struct State {
     pub file: String,
     pub saved_positions: BTreeMap<String, usize>,
     pub reduced: bool,
+    /// Show the letter A instead of the person.
+    pub letter: bool,
     pub font: i32,
     pub preview_command: String,
     /// The shell of new terminals. Empty means the usual one.

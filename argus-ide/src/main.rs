@@ -2,6 +2,7 @@
 mod agent;
 mod assistant;
 mod audit;
+mod avatar;
 mod background;
 mod benchui;
 mod context_index;
@@ -19,6 +20,7 @@ mod forge_dataset;
 use argus_core::forge_signal;
 mod forge_watch;
 mod git;
+mod gpu;
 mod hardware;
 mod headless;
 mod health;
@@ -163,6 +165,8 @@ struct App {
     brand: bool,
     dialogue: bool,
     field: Field,
+    person: avatar::Stage,
+    last_fail: Option<Instant>,
     icon: Vec<u8>,
     watch: Option<forge_watch::Watch>,
     vsix: Option<vsix::Package>,
@@ -313,7 +317,7 @@ impl App {
         _state_lock:state_lock,last_backup:None,root,home,files,docs,active,right:None,focus:"editor".into(),state,ai,talk,
         output:vec!["ARGUS   /   Spațiu de lucru deschis".into(),title,"Ctrl+P  Fișiere      Ctrl+Shift+P  Comenzi      Ctrl+J  Asistent      F6  Mod de editare".into()],
         task:None,matches:vec![],hit:vec![],areas:vec![],mx:-1.,my:-1.,pane:"files".into(),side_scroll:0,console:"output".into(),console_scroll:0,chat_scroll:0,
-        merge:None,twin:None,safety:Default::default(),guard:None,training:None,opening:None,debug:Default::default(),lang:Default::default(),running_id:String::new(),ticket:None,studio:None,work:Default::default(),viewer:None,planner:None,power:Default::default(),preview:Default::default(),scan:Default::default(),remote:None,tools:Default::default(),mcp:Default::default(),agent:None,drafts:None,impact:None,impact_work:None,query:None,pending:None,brand:false,dialogue:false,field,icon,tree_cache:vec![],vsix:None,watch:None,resources:Default::default(),resource_tick:None,pace:hardware::Pace::new(false),started:Instant::now(),last_change:None,last_tick:Instant::now(),
+        merge:None,twin:None,safety:Default::default(),guard:None,training:None,opening:None,debug:Default::default(),lang:Default::default(),running_id:String::new(),ticket:None,studio:None,work:Default::default(),viewer:None,planner:None,power:Default::default(),preview:Default::default(),scan:Default::default(),remote:None,tools:Default::default(),mcp:Default::default(),agent:None,drafts:None,impact:None,impact_work:None,query:None,pending:None,brand:false,dialogue:false,field,person:Default::default(),last_fail:None,icon,tree_cache:vec![],vsix:None,watch:None,resources:Default::default(),resource_tick:None,pace:hardware::Pace::new(false),started:Instant::now(),last_change:None,last_tick:Instant::now(),
         mode:0,stream:vec![],ai_doc:None,job_session:0,notice:String::new(),offline,auto,warm:None,closing:false,detach:None,drag:false,render,
         folded:BTreeSet::from(["engine".into(),"docs".into(),"particles".into()]),
         macro_keys:vec![],recording:false,insert:false,last_cmd:vec![],insertion:None,show_side:true,show_dock:true,view_rows:22,view_cols:72,
@@ -587,6 +591,7 @@ impl App {
     }
     fn fail(&mut self, e: anyhow::Error) {
         let cause = self.explain(&e);
+        self.last_fail = Some(Instant::now());
         self.report(&format!("{e:#}"));
         self.output.extend(cause);
         self.show_dock = true
@@ -856,6 +861,7 @@ impl App {
         redraw |= self.studio_tick()?;
         redraw |= self.impact_poll()?;
         redraw |= self.power_tick()?;
+        redraw |= self.gpu_tick()?;
         redraw |= self.night_tick()?;
         redraw |= self.research_tick()?;
         redraw |= self.preview_poll()?;
@@ -1172,6 +1178,7 @@ fn main() -> Result<()> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--izolat" => return rules::enter(args),
+            "--proba-placii" => return gpu::child(Path::new(&args.next().unwrap_or_default())),
             "--paznic" => return warden::watch(Path::new(&args.next().context("Lipsește starea")?)),
             "--opreste" => {
                 warden::stop_all(&recovery::base())?;

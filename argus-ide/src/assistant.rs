@@ -1,5 +1,6 @@
 //! Native GGUF lifecycle. The worker is a Rust thread inside the editor process.
 use crate::editor::{atomic, sha};
+use crate::gpu;
 use crate::hardware::{self, Resources, MIB};
 use crate::measure::{self, Timer, Trace};
 use anyhow::{bail, ensure, Context, Result};
@@ -335,6 +336,7 @@ impl Assistant {
 impl Drop for Assistant {
     fn drop(&mut self) {
         self.cancel();
+        gpu::closed(&self.home);
         let _ = self.tx.send(Request::Stop);
     }
 }
@@ -389,14 +391,16 @@ fn bandwidth_ok(r: &Resources, i: usize) -> bool {
 }
 fn select(r: &Resources, remaining: &[u64; 3], blocked: &[bool; 3]) -> Option<usize> {
     (0..3).rev().find(|&i| {
-        let capable = match i {
+        // A separate card with room for the whole model does the hard work.
+        let card = r.video.is_some_and(|v| v >= MODELS[i].size + 2048 * MIB);
+        let capable = card || match i {
             2 => r.threads >= 6 && r.cpu_dot_million_pairs_s.is_none_or(|x| x >= 900),
             1 => r.threads >= 3 && r.cpu_dot_million_pairs_s.is_none_or(|x| x >= 350),
             _ => true,
         };
         !blocked[i]
             && capable
-            && bandwidth_ok(r, i)
+            && (card || bandwidth_ok(r, i))
             && r.ram_available >= minimum(i)
             && (remaining[i] == 0 || r.disk_available >= remaining[i] + 384 * MIB)
     })
@@ -710,6 +714,10 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
         .ok()
         .and_then(|v| serde_json::from_slice(&v).ok())
         .unwrap_or_default();
+    let status = events.clone();
+    let say = move |s: &str| {
+        let _ = status.send(Reply::Status(s.to_owned()));
+    };
     while let Ok(req) = rx.recv() {
         if matches!(req, Request::Stop) {
             break;
@@ -717,6 +725,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
         let result = (|| -> Result<()> {
             if let Request::Unload = req {
                 drop(model.take());
+                gpu::closed(&home);
                 loaded.clear();
                 let _ = events.send(Reply::Unloaded);
                 return Ok(());
@@ -737,7 +746,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                         let _ = events.send(Reply::Status("Verific al doilea model".into()));
                         let hash = verify(&p, None, &stop)?;
                         unsafe { arg_release_kv(weights.0) };
-                        let second = load_candidate(&home, &p, &hash, &stop)?;
+                        let second = load_candidate(&home, &p, &hash, &stop, &say)?;
                         let mut r = evaluate(&second, &hash, &cases, &events, &stop, threads, &changed)?;
                         r["file"] = serde_json::json!(p);
                         r
@@ -802,7 +811,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                 if let Some((p, h)) = pair {
                     verify(&p, Some(&h), &stop)?;
                     unsafe { arg_release_kv(weights.0) };
-                    let candidate = load_candidate(&home, &p, &h, &stop)?;
+                    let candidate = load_candidate(&home, &p, &h, &stop, &say)?;
                     let report = evaluate(&candidate, &h, &cases, &events, &stop, threads, &Setup::default())?;
                     let mut losses = vec![];
                     let mut gains = vec![];
@@ -892,6 +901,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                         &mut tokens,
                     )
                 };
+                gpu::fault(weights.0, n);
                 ensure!(!stop.load(Ordering::Acquire), "Generare oprită");
                 if n == -13 {
                     bail!("RAM insuficientă pentru contextul de {tokens} tokeni și răspuns. Închide aplicațiile care consumă memorie sau alege un model mai mic.")
@@ -999,7 +1009,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                     let p = p.canonicalize()?;
                     let h = verify(&p, None, &stop)?;
                     ensure!(h != loaded, "Model deja activ");
-                    let _checked = load_candidate(&home, &p, &h, &stop)?;
+                    let _checked = load_candidate(&home, &p, &h, &stop, &say)?;
                     let mut next = registry.clone();
                     next.candidate = Some((p, h.clone()));
                     atomic(&file, &serde_json::to_vec_pretty(&next)?)?;
@@ -1071,7 +1081,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                             (p, h)
                         } else {
                             let check =
-                                verify(&p, Some(&h), &stop).and_then(|_| load_candidate(&home, &p, &h, &stop));
+                                verify(&p, Some(&h), &stop).and_then(|_| load_candidate(&home, &p, &h, &stop, &say));
                             match check {
                                 Ok(weights) => {
                                     prepared = Some(weights);
@@ -1087,7 +1097,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                                         "Revenire la modelul anterior · {e}"
                                     )));
                                     verify(&old, Some(&hash), &stop)?;
-                                    prepared = Some(load_candidate(&home, &old, &hash, &stop)?);
+                                    prepared = Some(load_candidate(&home, &old, &hash, &stop, &say)?);
                                     (old, hash)
                                 }
                                 Err(e) => return Err(e),
@@ -1106,7 +1116,7 @@ fn worker(home: PathBuf, rx: Receiver<Request>, events: Sender<Reply>, stop: Arc
                 let _ = events.send(Reply::Status("Încărcare · ".to_owned() + &name));
                 let weights = match prepared {
                     Some(model) => model,
-                    None => load_candidate(&home, &path, &hash, &stop)?,
+                    None => load_candidate(&home, &path, &hash, &stop, &say)?,
                 };
                 ensure!(!stop.load(Ordering::Acquire), "Încărcare anulată");
                 let mut next = registry.clone();
@@ -1177,9 +1187,13 @@ fn load_candidate(
     path: &Path,
     hash: &str,
     stop: &Arc<AtomicBool>,
+    say: &dyn Fn(&str),
 ) -> Result<Weights> {
     let size = path.metadata()?.len();
     let ram = hardware::available().1;
+    let part = gpu::prepare(home, path, hash, say, stop)?;
+    // What goes to the memory of the card needs no room here.
+    let size = (size as f64 * part) as u64;
     ensure!(ram>=size.saturating_add(hardware::RESERVE),"RAM liberă insuficientă pentru încărcarea modelului și rezerva editorului. Editorul rămâne disponibil.");
     let p = CString::new(path.as_os_str().as_encoded_bytes())?;
     let prefix = crate::master::prefix()?;
@@ -1188,16 +1202,15 @@ fn load_candidate(
     let adapter = CString::new(adapter.map(|a| a.0.as_os_str().as_encoded_bytes().to_vec()).unwrap_or_default())?;
     let snapshot = CString::new(snapshot(home, &id)?.as_os_str().as_encoded_bytes())?;
     let (mut preview, mut train) = (0, 0);
-    let m = unsafe {
-        arg_model_load(
-            p.as_ptr(),
-            prefix.as_ptr(),
-            snapshot.as_ptr(),
-            adapter.as_ptr(),
-            &mut preview,
-            &mut train,
-        )
-    };
+    let mut open = || unsafe { arg_model_load(p.as_ptr(), prefix.as_ptr(), snapshot.as_ptr(), adapter.as_ptr(), &mut preview, &mut train) };
+    let mut m = open();
+    if m.is_null() && part < 1. && !stop.load(Ordering::Acquire) {
+        // The memory of the card may be taken by another program.
+        gpu::processor_only();
+        ensure!(ram >= path.metadata()?.len().saturating_add(hardware::RESERVE), "Placa video nu are loc acum, iar memoria nu ajunge pentru procesor");
+        say("Placa video nu are loc acum. Folosesc procesorul");
+        m = open();
+    }
     if m.is_null() {
         if preview > 0 && preview + 32 > train {
             bail!("Promptul ARGUS cere cel puțin {} tokeni, modelul are {train}. Alege un GGUF cu o fereastră mai mare.",preview+32)
@@ -1412,6 +1425,7 @@ mod admission {
             threads: n,
             inference_threads: 1,
             cgroup_remaining: None,
+            video: None,
             cpu_dot_million_pairs_s: Some(1500),
             read_probe: None,
         }
@@ -1557,7 +1571,7 @@ impl TeamEngine {
     /// Another model for the critic, stopped and watched like this worker.
     pub(crate) fn other(&self, home: &Path, path: &Path) -> Result<Self> {
         let hash = verify(path, None, &self.cancel)?;
-        let weights = load_candidate(home, path, &hash, &self.cancel)?;
+        let weights = load_candidate(home, path, &hash, &self.cancel, &|_| ())?;
         let handle = unsafe { arg_team_fork(weights.0, aborted, Arc::as_ptr(&self.cancel).cast_mut().cast()) };
         ensure!(!handle.is_null(), "Nu pot crea contextul criticului");
         // The fork shares the loaded model, so it outlives these weights.
@@ -1632,6 +1646,7 @@ impl TeamEngine {
                 &mut count,
             )
         };
+        gpu::fault(self.handle, n);
         ensure!(!self.cancel.load(Ordering::Acquire), "Oprit");
         match n {
             -13 => {

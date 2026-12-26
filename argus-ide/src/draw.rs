@@ -526,14 +526,18 @@ impl App {
         let origin = 93. + (stage_h - mh - 95.) * 0.5;
         let supersample = if self.pace.eco { 0.72 } else { 1.25 };
         let (ww, hh) = ((mw * supersample) as usize, (mh * supersample) as usize);
-        let pixels = self.field.responding(
-            ww,
-            hh,
-            t as f32 - argus_particles::ASSEMBLY,
-            View::Mark,
-            self.talk.signal(self.state.reduced),
-        );
-        R(cx - mw * 0.5, origin, mw, mh).rgba(&pixels, ww, hh);
+        if self.person() {
+            self.draw_person(R(cx - mw * 0.5, origin - 20., mw, mh + 20.), t, false);
+        } else {
+            let pixels = self.field.responding(
+                ww,
+                hh,
+                t as f32 - argus_particles::ASSEMBLY,
+                View::Mark,
+                self.talk.signal(self.state.reduced),
+            );
+            R(cx - mw * 0.5, origin, mw, mh).rgba(&pixels, ww, hh);
+        }
         let baseline = origin + mh + 25.;
         for (i, v) in self.talk.history.iter().enumerate() {
             let x = cx + (i as f64 - 10.5) * 7.;
@@ -819,6 +823,14 @@ impl App {
                         "Redu mișcarea"
                     },
                     "reduce",
+                );
+                plain(
+                    if self.state.letter {
+                        "Chip  ·  litera A"
+                    } else {
+                        "Chip  ·  persoană"
+                    },
+                    "person",
                 );
                 plain(
                     &format!("Voce  ·  {}", crate::voice::voice_label(&self.state.voice)),
@@ -1555,14 +1567,18 @@ impl App {
             );
             let supersample = if self.pace.eco { 0.88 } else { 1.6 };
             let (ww, hh) = ((mw * supersample) as usize, (mh * supersample) as usize);
-            let data = self.field.responding(
-                ww,
-                hh,
-                t as f32 - argus_particles::ASSEMBLY,
-                View::Mark,
-                self.talk.signal(self.state.reduced),
-            );
-            logo.rgba(&data, ww, hh);
+            if self.person() {
+                self.draw_person(logo, t, true);
+            } else {
+                let data = self.field.responding(
+                    ww,
+                    hh,
+                    t as f32 - argus_particles::ASSEMBLY,
+                    View::Mark,
+                    self.talk.signal(self.state.reduced),
+                );
+                logo.rgba(&data, ww, hh);
+            }
             self.hit.push((logo, "dialogue".into()));
         }
         let mut baseline = top + space;

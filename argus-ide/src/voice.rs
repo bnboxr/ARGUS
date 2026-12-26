@@ -1,6 +1,7 @@
 //! Speech lives on two cancellable workers. The UI owns session changes.
 //! Microphone samples stay in memory and never enter the download client.
 use crate::{
+    avatar::{self, Cue},
     diction::{breath, spoken},
     ear,
     sound::{Device, Meter},
@@ -77,6 +78,10 @@ pub enum Phase {
 enum Event {
     State(Phase, String),
     Level(Voice),
+    /// A new sentence starts, with the lips for it.
+    Line(Arc<[Cue]>, String),
+    /// Seconds of the sentence that were really heard.
+    At(f32),
     Draft(String),
     Text(String),
     /// "Hey ARGUS" was heard.
@@ -1081,7 +1086,8 @@ impl Speaker {
     }
 }
 enum Sound {
-    Play(Wave, &'static str),
+    /// The voice, its name, the sounds of the lips and the sentence.
+    Play(Wave, &'static str, Arc<[Cue]>, String),
     End(bool),
     Fail(String),
 }
@@ -1246,9 +1252,10 @@ fn synthesize(
         }
         match speaker.render(turn, models, &text, &request.voice) {
             Ok((mut w, name)) => {
+                let cues = avatar::align(&text, &w.data, w.rate).into();
                 let quiet = w.rate as usize * breath(&text) as usize / 1000;
                 w.data.resize(w.data.len() + quiet, 0);
-                push(Sound::Play(w, name));
+                push(Sound::Play(w, name, cues, text));
             }
             Err(e) => {
                 push(Sound::Fail(e.to_string()));
@@ -1275,7 +1282,7 @@ fn playback(rx: Receiver<(Turn, Sound)>, stage: Stage) {
         let Some((turn, sound)) = next else { continue };
         if turn.valid() {
             match sound {
-                Sound::Play(w, name) => {
+                Sound::Play(w, name, cues, text) => {
                     let result = (|| {
                         turn.check()?;
                         if !matches!(&current, Some((t, r, ..)) if t.id == turn.id && *r == w.rate)
@@ -1287,6 +1294,8 @@ fn playback(rx: Receiver<(Turn, Sound)>, stage: Stage) {
                                 Some((turn.clone(), w.rate, Device::open(false, w.rate)?, guard));
                         }
                         turn.state(Phase::Speaking, format!("ARGUS vorbește · {name}"));
+                        turn.send(Event::Line(cues, text));
+                        let mut heard = 0usize;
                         let device = &current.as_ref().unwrap().2;
                         device.play(&w.data, w.rate, |b| {
                             turn.check()?;
@@ -1297,6 +1306,8 @@ fn playback(rx: Receiver<(Turn, Sound)>, stage: Stage) {
                             if !b.is_empty() {
                                 meter.push(b, w.rate, true);
                                 turn.send(Event::Level(meter.value));
+                                heard += b.len();
+                                turn.send(Event::At(heard as f32 / w.rate as f32));
                                 if stage.open.load(SeqCst) {
                                     let mut played = stage.played.lock().unwrap();
                                     shrink.push(b, w.rate, &mut played);
@@ -1385,6 +1396,10 @@ pub struct Panel {
     pub session: usize,
     pub pending: Option<String>,
     pub history: [f32; 22],
+    /// The sentence being heard and its number.
+    pub line: (String, u32),
+    cues: Arc<[Cue]>,
+    at: (f32, Instant),
     listen_at: Option<Instant>,
     final_at: Option<Instant>,
     request_at: Option<Instant>,
@@ -1449,6 +1464,9 @@ impl Panel {
             session: 0,
             pending: None,
             history: [0.; 22],
+            line: (String::new(), 0),
+            cues: Arc::from([]),
+            at: (0., Instant::now()),
             listen_at: None,
             final_at: None,
             request_at: None,
@@ -1521,6 +1539,19 @@ impl Panel {
         self.meter = v;
         self.history.rotate_left(1);
         self.history[21] = v.energy;
+    }
+    /// The lips of this sentence and the place in it at this moment.
+    pub fn lips(&self) -> (Arc<[Cue]>, f32) {
+        let ahead = if self.paused() { 0. } else { self.at.1.elapsed().as_secs_f32().min(0.08) };
+        (self.cues.clone(), self.at.0 + ahead)
+    }
+    /// Shows a moment of a sentence without sound, for pictures.
+    #[cfg(test)]
+    pub fn show_line(&mut self, text: &str, cues: Vec<Cue>, at: f32) {
+        self.phase = Phase::Speaking;
+        self.line = (text.into(), self.line.1 + 1);
+        self.cues = cues.into();
+        self.at = (at, Instant::now());
     }
     pub fn signal(&self, reduced: bool) -> Voice {
         if reduced || self.paused() {
@@ -1799,6 +1830,12 @@ impl App {
                     }
                     self.talk.level(v)
                 }
+                Event::Line(cues, text) => {
+                    self.talk.cues = cues;
+                    self.talk.line = (text, self.talk.line.1.wrapping_add(1));
+                    self.talk.at = (0., Instant::now());
+                }
+                Event::At(s) => self.talk.at = (s, Instant::now()),
                 Event::Draft(text) => {
                     if self.talk.phase == Phase::Hearing {
                         if self.talk.times[0].is_none() {
