@@ -20,7 +20,9 @@
 #   1. bad e_ident magic             -> E_MAGIC
 #   2. truncated program header table -> E_PHDR_TRUNCATED
 #   3. p_vaddr outside usable RAM    -> E_VADDR_UNUSABLE
-#   4. kernel file absent            -> E_KERNEL_UNREADABLE (reason=not_found)
+#   4. overlapping p_paddr, disjoint p_vaddr -> E_SEGMENTS_OVERLAP
+#   5. p_memsz above the loader ceiling      -> E_SEGMENT_TOO_LARGE
+#   6. kernel file absent            -> E_KERNEL_UNREADABLE (reason=not_found)
 #
 # Each case builds its own copy of the disk image, so nothing here can leave a
 # corrupted kernel behind in dist/.
@@ -122,6 +124,12 @@ parse_case  truncated-phdr "$WORK/truncated-phdr.elf" E_PHDR_TRUNCATED  "program
 
 digest_case vaddr-unusable "$WORK/vaddr-unusable.elf"
 parse_case  vaddr-unusable "$WORK/vaddr-unusable.elf" E_VADDR_UNUSABLE  "usable"
+
+digest_case paddr-overlap "$WORK/paddr-overlap.elf"
+parse_case  paddr-overlap "$WORK/paddr-overlap.elf" E_SEGMENTS_OVERLAP "overlap in memory"
+
+digest_case memsz-too-large "$WORK/memsz-too-large.elf"
+parse_case  memsz-too-large "$WORK/memsz-too-large.elf" E_SEGMENT_TOO_LARGE "p_memsz exceeds the loader ceiling"
 
 run_case kernel-missing "-" stock E_KERNEL_UNREADABLE "not_found"
 

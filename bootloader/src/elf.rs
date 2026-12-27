@@ -14,13 +14,16 @@
 //! 5. `e_type` is `ET_EXEC` (2) — a relocatable object is not a kernel
 //! 6. `e_phentsize` is 56 and `e_phnum` is in `1..=64`
 //! 7. the whole program-header table lies inside the file
-//! 8. each `PT_LOAD`: `p_filesz <= p_memsz`, and `p_offset + p_filesz` lies
-//!    inside the file
+//! 8. each `PT_LOAD`: `p_filesz <= p_memsz`, `p_memsz <= MAX_SEGMENT_MEMSZ`,
+//!    the total `p_memsz` is at most `MAX_IMAGE_MEMSZ`, and `p_offset +
+//!    p_filesz` lies inside the file
 //! 9. there is at least one `PT_LOAD` and at most `MAX_SEGMENTS` of them
-//! 10. no two `PT_LOAD` segments overlap in memory
+//! 10. no two `PT_LOAD` segments overlap in memory — checked on the load
+//!     address (the range the loader writes) and on `p_vaddr`
 //! 11. every segment's load address and its `p_vaddr` lie wholly inside a
 //!     single memory region the firmware described as usable
 //! 12. `e_entry` lies inside an executable segment
+//! 13. no segment overwrites the running loader image
 
 use argus_shared::bootinfo::{memory_type, MemoryRegion, SegmentInfo, MAX_SEGMENTS};
 
@@ -32,6 +35,22 @@ const ELFDATA2LSB: u8 = 1;
 const EHDR_SIZE: usize = 64;
 const PHDR_SIZE: usize = 56;
 const MAX_PHDRS: u16 = 64;
+
+/// Ceiling on one `PT_LOAD` segment's `p_memsz`.
+///
+/// The loader zero-fills `p_memsz - p_filesz` byte by byte, before
+/// `ExitBootServices`, and the whole segment must sit inside one usable
+/// firmware region. The kernel today declares ~44 KiB of `p_memsz` across its
+/// four segments, so 32 MiB is ~700× headroom while bounding a single
+/// segment's zero-fill and keeping it inside the 128 MiB a minimal QEMU
+/// machine has.
+pub const MAX_SEGMENT_MEMSZ: u64 = 32 * 1024 * 1024;
+
+/// Ceiling on the sum of `p_memsz` over all `PT_LOAD` segments: the total
+/// memory the loader will claim for the kernel image. Same reasoning as
+/// `MAX_SEGMENT_MEMSZ`; 64 MiB leaves room for several large segments while
+/// staying inside the RAM any machine we boot on describes as usable.
+pub const MAX_IMAGE_MEMSZ: u64 = 64 * 1024 * 1024;
 
 /// `p_flags` bit 0 — the segment is executable.
 pub const PF_X: u32 = 1;
@@ -63,6 +82,10 @@ pub enum ElfError {
     SegmentTruncated,
     /// `p_filesz > p_memsz`.
     SegmentSizeInvalid,
+    /// `p_memsz` exceeds `MAX_SEGMENT_MEMSZ`.
+    SegmentTooLarge,
+    /// The total `p_memsz` of all `PT_LOAD` segments exceeds `MAX_IMAGE_MEMSZ`.
+    ImageTooLarge,
     /// No `PT_LOAD` segments at all.
     NoLoadSegments,
     /// More `PT_LOAD` segments than `MAX_SEGMENTS`.
@@ -95,6 +118,8 @@ impl ElfError {
             ElfError::PhdrTableTruncated => "E_PHDR_TRUNCATED",
             ElfError::SegmentTruncated => "E_SEGMENT_TRUNCATED",
             ElfError::SegmentSizeInvalid => "E_SEGMENT_SIZE",
+            ElfError::SegmentTooLarge => "E_SEGMENT_TOO_LARGE",
+            ElfError::ImageTooLarge => "E_IMAGE_TOO_LARGE",
             ElfError::NoLoadSegments => "E_NO_LOAD_SEGMENTS",
             ElfError::TooManySegments => "E_TOO_MANY_SEGMENTS",
             ElfError::SegmentsOverlap => "E_SEGMENTS_OVERLAP",
@@ -119,6 +144,8 @@ impl ElfError {
             ElfError::PhdrTableTruncated => "program header table runs past end of file",
             ElfError::SegmentTruncated => "PT_LOAD file range runs past end of file",
             ElfError::SegmentSizeInvalid => "PT_LOAD p_filesz is greater than p_memsz",
+            ElfError::SegmentTooLarge => "PT_LOAD p_memsz exceeds the loader ceiling of 32 MiB",
+            ElfError::ImageTooLarge => "total PT_LOAD p_memsz exceeds the loader ceiling of 64 MiB",
             ElfError::NoLoadSegments => "no PT_LOAD segments",
             ElfError::TooManySegments => "more PT_LOAD segments than the loader accepts",
             ElfError::SegmentsOverlap => "two PT_LOAD segments overlap in memory",
@@ -280,6 +307,7 @@ pub fn validate(
     let mut file_offsets = [0u64; MAX_SEGMENTS];
     let mut count = 0usize;
     let mut image_bytes = 0u64;
+    let mut image_memsz = 0u64;
 
     for i in 0..e_phnum as usize {
         let base = e_phoff as usize + i * PHDR_SIZE;
@@ -300,6 +328,14 @@ pub fn validate(
         // 8: file bounds and size sanity.
         if ph.p_filesz > ph.p_memsz {
             return Err(ElfError::SegmentSizeInvalid);
+        }
+        // A segment cannot ask the loader to zero-fill more than the ceiling.
+        if ph.p_memsz > MAX_SEGMENT_MEMSZ {
+            return Err(ElfError::SegmentTooLarge);
+        }
+        image_memsz = image_memsz.saturating_add(ph.p_memsz);
+        if image_memsz > MAX_IMAGE_MEMSZ {
+            return Err(ElfError::ImageTooLarge);
         }
         let seg_end = ph
             .p_offset
@@ -331,13 +367,33 @@ pub fn validate(
     }
 
     // 10: no overlaps. O(n^2) over at most 8 segments.
+    //
+    // The range that is actually written is `[paddr, paddr + memsz)` — the
+    // load address `Phdr::load_address()` resolved to, which is what
+    // `copy_segments` writes and what step 13 checks against the loader. Two
+    // segments whose `p_vaddr` is disjoint but whose `p_paddr` is not would
+    // overwrite each other in memory, so the load address is the check that
+    // protects the copy.
+    //
+    // The virtual range is checked as well: the loader accepts images whose
+    // `p_vaddr` differs from `p_paddr` (the kernel is linked at its load
+    // address today, but the entry check in step 12 and the kernel's own
+    // mapping of `segments[]` both assume each `p_vaddr` range is distinct),
+    // so an overlap there is still refused.
     for i in 0..count {
-        let a_start = segments[i].vaddr;
-        let a_end = a_start.saturating_add(segments[i].memsz);
+        let a_phys = segments[i].paddr;
+        let a_phys_end = a_phys.saturating_add(segments[i].memsz);
+        let a_virt = segments[i].vaddr;
+        let a_virt_end = a_virt.saturating_add(segments[i].memsz);
         for j in (i + 1)..count {
-            let b_start = segments[j].vaddr;
-            let b_end = b_start.saturating_add(segments[j].memsz);
-            if a_start < b_end && b_start < a_end {
+            let b_phys = segments[j].paddr;
+            let b_phys_end = b_phys.saturating_add(segments[j].memsz);
+            if a_phys < b_phys_end && b_phys < a_phys_end {
+                return Err(ElfError::SegmentsOverlap);
+            }
+            let b_virt = segments[j].vaddr;
+            let b_virt_end = b_virt.saturating_add(segments[j].memsz);
+            if a_virt < b_virt_end && b_virt < a_virt_end {
                 return Err(ElfError::SegmentsOverlap);
             }
         }
