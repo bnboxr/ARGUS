@@ -1,0 +1,50 @@
+{
+  "architecture": "argus-byte-v1",
+  "auto_promotion": false,
+  "batch": 32,
+  "chat_compatible": false,
+  "initial_test_loss": 5.547972525860539,
+  "initial_validation_loss": 5.5479713595984785,
+  "optimizer": "Adam FP32",
+  "resumed_at": 32,
+  "safetensors_sha256": "c822a057235522134975982707f9feeb0079aae241f431a1e3d9fbdf6e3d34c7",
+  "seed": 1515857000,
+  "source": "ad88fc6f5b337dad11c4869f27627205cae815fd86696d65cadc9cdec29e40c2",
+  "steps": 256,
+  "test_correct": 254,
+  "test_loss": 0.0006871420805100807,
+  "test_pairs": 254,
+  "tokenizer_sha256": "d8f26bbfeb2a45af6663a495d6daa59fff0acd318c2b9d40014536bbf21a8f3b",
+  "train_pairs": 224,
+  "validation_loss": 0.0006871384746061886,
+  "validation_pairs": 239,
+  "variants": [
+    {
+      "bits": 16,
+      "correct": 254,
+      "eligible": true,
+      "path": "predictor-16.gguf",
+      "sha256": "025ce03ffa56f74738594580f8375483a0a0144f08669608dff1c756f9074fe3",
+      "test_loss": 0.0006869819314755963,
+      "validation_loss": 0.0006869782567944403
+    },
+    {
+      "bits": 8,
+      "correct": 254,
+      "eligible": true,
+      "path": "predictor-8.gguf",
+      "sha256": "b61abcce3526d9f913ccc1db86bd03acafbd69cffcefe2d8c6a858c4b5d27cd6",
+      "test_loss": 0.0006843265025430023,
+      "validation_loss": 0.0006843233780887319
+    },
+    {
+      "bits": 4,
+      "correct": 254,
+      "eligible": true,
+      "path": "predictor-4.gguf",
+      "sha256": "d5b097119828f277a4d45d43fccecad6e4e05ea055d59b7e080903e0192881d8",
+      "test_loss": 0.0007834241888467708,
+      "validation_loss": 0.0007834497119278545
+    }
+  ]
+}

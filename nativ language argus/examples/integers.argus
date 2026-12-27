@@ -1,0 +1,47 @@
+// ARGUS — the integer surface in one program.
+//
+// Several widths, signed and unsigned, every arithmetic step checked, both
+// conversions explicit: widening (zext / sext) and narrowing (trunc!, checked
+// at run time). The program exits 0 when the total is what it should be.
+[[start]]
+[[effects io]]
+
+// u8: checked addition, still inside 8 bits.
+200:u8, 55:u8 >> add! >> small
+
+// Widening never loses a bit: u8 -> u64, then back down to i64 (checked).
+small >> zext u64 >> wide
+wide >> trunc! i64 >> wide64
+
+// i16: signed addition, then sign extension to 64 bits.
+-30000:i16, 2000:i16 >> add! >> low
+low >> sext i64 >> low64
+
+// i32: signed division truncates toward zero and keeps the sign.
+-2000000000:i32, 3:i32 >> div! >> quotient
+quotient >> sext i64 >> quotient64
+
+// i16 -> i8 by explicit narrowing; -100 fits, so the check passes.
+-100:i16 >> trunc! i8 >> byte
+byte >> sext i64 >> byte64
+
+// Add the pieces at 64 bits. Any overflow here exits with status 70.
+low64, quotient64 >> add! >> sum
+sum, byte64 >> add! >> sum2
+sum2, wide64 >> add! >> total
+
+total, -666694511:i64 >> eq >> ok
+ok >> fork >> correct, wrong
+
+[[correct]]
+  // A signed comparison: a negative total is below zero.
+  total, 0:i64 >> lt >> negative
+  negative >> status >> code
+[[end]]
+
+[[wrong]]
+  ok >> status >> code
+[[end]]
+
+code >> !exit
+[[end]]

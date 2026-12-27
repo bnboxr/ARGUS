@@ -1,0 +1,109 @@
+ARGUS REMOTE MODEL FORGE — SPECIFICAȚIE TEHNICĂ V1.0
+Data: 2026-11-02 | Țintă: ARGUS V3, migrare din ARGUS 4.5
+Configurare: provider=auto; method=auto; remote_only=true
+
+1. SCOP ȘI LIMITE
+ARMF orchestrează de pe stația locală antrenarea, evaluarea, exportul și livrarea modelelor AI pe infrastructură externă. Prime acceptă comenzi text/vocale în română, produce un plan inspectabil, cere aprobarea pentru date, cost și executare și urmărește rezultatul. Nu promite expertiză universală și nu pornește antrenare locală. Inferența locală este o opțiune separată.
+
+2. PROCESE ȘI RESPONSABILITĂȚI
+argus-core-host (Rust): identitate, permisiuni, stare persistentă, event bus, sesiuni, IPC.
+argus-forge-gateway (Rust): API intern versionat, validare request, autentificare locală, idempotency, rate limits, control acces.
+argus-provider-registry (Rust): descoperire capabilități și compatibilitate, nu doar listă de nume.
+argus-provider-adapters (Rust): Modal, RunPod, custom Kubernetes/HTTP și adaptoare viitoare.
+argus-cost-engine (Rust): estimări, limite, aprobări, cost observat și reconciliere.
+argus-job-supervisor (Rust): coadă, lifecycle, polling/webhooks, timeout, retry, reconciliere, anulare.
+argus-dataset-service (Rust + workers remote): validare, deduplicare, split, lineage, licențe, PII, upload.
+argus-evaluation-service (remote Python): benchmark și verificare baseline/candidat.
+argus-artifact-registry (Rust): versiuni, digesturi, proveniență, gate, download, rollback.
+argus-voice-bridge: STT/TTS configurabil, confirmări explicite pentru operații cu cost.
+remote-worker (Python, container versionat): Unsloth unde compatibil; Transformers/TRL/PEFT/PyTorch fallback; export GGUF folosind toolchain compatibil.
+UI Tauri și UI Slint: clienți IPC ai aceluiași Core, fără ownership asupra joburilor.
+
+3. CONTRACTUL API INTERN
+Prefix /v1/forge; autentificare prin IPC local securizat sau token de sesiune cu scope.
+POST /plans: intent, capabilities, dataset_refs, budget, privacy_policy -> plan_id, estimated_range, constraints, risks.
+POST /plans/{id}/approve: approval_id, max_spend, dataset_scope, provider, expiration.
+POST /jobs: plan_id, approval_id, idempotency_key -> job_id.
+GET /jobs/{id}: state, provider_ref, timestamps, costs, progress, errors.
+POST /jobs/{id}/cancel: anulare idempotentă, reconciliată cu furnizorul.
+GET /jobs/{id}/events?after_seq=N: replay incremental, cursor și heartbeat.
+GET /datasets; POST /datasets; GET /artifacts; POST /artifacts/{id}/promote.
+Eveniment: schema_version, event_id, job_id, seq, occurred_at, received_at, source, kind, payload, trace_id. Seq monoton per job; duplicatele se deduplică; snapshot + replay după reconectare; backpressure și limită payload.
+Nu expune gateway-ul pe rețeaua publică implicit.
+
+4. PROVIDER AUTO
+Fiecare adaptor declară: regiuni, GPU/VRAM, suport container, Unsloth/QLoRA/full, storage, export de greutăți, rezidență date, estimare cost, limite de timp, disponibilitate și mecanism de anulare.
+Filtrare HARD: remote_only, licență model/dataset, export permis, cerințe VRAM, buget, regiune, confidențialitate, credențiale valide.
+Scoring SOFT: cost estimat, timp, fiabilitate, capacitate, latență upload, disponibilitate. Returnează motivele alegerii și alternativele.
+Provider=auto NU înseamnă lansare automată fără aprobare. Dacă nu există furnizor eligibil, fail closed cu diagnostic. Nu presupune că Unsloth oferă în sine endpoint public de training: rulează frameworkul pe GPU-ul furnizorului.
+
+5. METODA AUTO
+Selectează în funcție de obiectiv, model de bază, licență, mărime, VRAM, date, buget, evaluare și suport runtime: LoRA/QLoRA pentru eficiență, full fine-tuning doar dacă justificat și fezabil, altă metodă doar cu adaptor validat. Dacă metoda nu este suportată, cere schimbarea planului; nu substitui tacit un training diferit.
+Înainte de training: preflight reproducibil cu versiuni pin, seed, context length, tokenizer, batch/gradient accumulation, precision, quantization, optimizer, checkpoints și estimare resurse. Nu promite full training 72B pe GPU insuficient.
+
+6. AUTENTIFICARE ȘI SECURITATE
+Credențiale cloud în keyring/secret manager, niciodată în loguri, dataseturi sau configurații plaintext. Tokenuri cu scope minim, rotație și revocare. TLS, semnare/verificare webhook, request nonce, expirație și replay protection. Worker container fără privilegii inutile, fără montări host, egress limitat, audit al accesului. Workspace trust și aprobare explicită înainte de upload de cod/date private. Politici pentru retenție, ștergere, regiune și export. Nu presupune confidențialitate absolută a furnizorului: afișează termenii și politica de date.
+
+7. COSTURI ȘI APROBĂRI
+Cost estimat = GPU compute + CPU/storage + trafic + evaluare + cuantizare + marjă de variație; indică moneda, sursa tarifului, data și incertitudinea. Setează max_spend aprobat, avertizări prag 50/80/95%, stop/cancel la limită unde furnizorul permite; costul final poate avea întârzieri de facturare. Reconciliere între măsurarea internă și factură. Niciun job facturabil fără aprobare valabilă; anularea nu garantează zero cost deja acumulat.
+
+8. DATASET PIPELINE
+Manifest per dataset: dataset_id, versiune, sursă, licență, owner, hash, dimensiune, format, limbă, consimțământ, retenție, nivel sensibilitate. Acceptă JSONL messages, prompt/completion, instruction/output, code+tests și alte formate prin convertoare versionate.
+Validează schema, encoding, lungime, tokenizare, contaminare, duplicare exactă/aproximativă, secrete/PII și licențe. Split train/validation/test determinist și izolat pe proiect/repository pentru a evita leakage. Dataseturile mari sunt procesate pe server; local doar metadate/preflight necesar. Transfer multipart resumable cu criptare și checksum; storage remote temporar și cleanup verificabil.
+Pentru expertul Rust: exemple cu erori reale, patchuri, teste, explicații, cazuri negative și evaluare pe repository-uri nevăzute. Nu folosi rezultate de benchmark în train.
+
+9. JOB ASINCRON ȘI RECOVERY
+Stări: DRAFT -> PREFLIGHT -> AWAITING_APPROVAL -> QUEUED -> PROVISIONING -> UPLOADING -> TRAINING -> CHECKPOINTING -> EVALUATING -> EXPORTING -> VERIFYING -> READY; terminale FAILED/CANCELLED/REJECTED. PAUSED/RETRYING numai dacă providerul le suportă.
+Persistă tranzacțional job_id, provider_job_id, plan snapshot, config hash, idempotency key, checkpoint refs, last_seq, cost, ownership și artifact refs în SQLite cu WAL și migrații. La restart, Core interoghează providerul, reconciliază starea și reia evenimentele fără dublare. Retry cu exponential backoff/jitter; nu reexecută un training ne-idempotent fără verificarea jobului remote. Heartbeat/stale explicit. Frontendul poate fi închis fără oprirea workerului cloud.
+
+10. REMOTE WORKER / UNSLOTH
+Container OCI cu digest pin, Python environment reproductibil, CUDA/driver compatibility preflight. Pipeline: fetch dataset -> verify -> tokenize -> load model -> train (Unsloth dacă suportat) -> checkpoint -> evaluate -> merge adapters dacă necesar -> export -> verify -> upload artifacts. Fallback Transformers/TRL/PEFT numai după validare și aprobare dacă schimbă metoda/costul. Loguri structurate fără secrete; metrici train_loss/eval_loss, step, tokens/sec, GPU utilization, checkpoint, estimated remaining doar dacă estimabil. Checkpointuri în storage persistent, nu doar pe disc efemer.
+
+11. EVALUARE ȘI PROMOVARE
+Baseline vs candidat pe aceleași seturi held-out; teste Rust: cargo check/test/clippy, bug localization, patch correctness, explicație, regresii, vulnerabilități și false positives. Eval pentru tool-calling, instruction following, multilingual RO/EN, latență, memorie și siguranță. Rapoarte cu n, CI unde potrivit, versiuni harness, seed, dataset hash. Evaluare separată după cuantizare GGUF. Promotion gate configurable: praguri minime și fără regresii critice; candidat care pică rămâne nepromovat. Override numai cu aprobare explicită și audit. Rollback atomic la modelul anterior.
+
+12. EXPORT GGUF ȘI LIVRARE
+Artefacte: safetensors/adapter, merged weights unde licența permite, GGUF F16 și cuantizări compatibile (ex. Q4_K_M, Q8_0), tokenizer/config, manifest, evaluări, licențe, SBOM worker, SHA256 și semnătură când disponibilă. Export remote prin versiune pin a llama.cpp/converter compatibilă cu arhitectura modelului; smoke test load+inference și tool-call dacă e necesar. Transfer resumable, hash verificat local; stochează modelele în director extern configurabil. Dacă modelul nu încape local, oferă remote inference endpoint, fără a confunda endpointul cu livrarea greutăților.
+
+13. AVATAR, VOCE ȘI UI
+Prime primește comenzi text și STT română, poate răspunde prin TTS. Confirmările de cost, acces și upload sunt explicite, cu rezumat lizibil și audit; vocea singură nu autorizează implicit cheltuieli. Avatarul reflectă evenimente reale: planning, awaiting_approval, uploading, training, evaluating, exporting, verifying, ready, failed, stale. Fără animații de progres fabricate. Tauri și Slint consumă aceeași stare; reduced-motion, subtitrări, tastatură și fallback text obligatorii.
+
+14. STRUCTURĂ REPOSITORY PROPUSĂ
+Cargo.toml; Cargo.lock; crates/argus-core-host/; crates/argus-forge-api/; crates/argus-forge-gateway/; crates/argus-provider-sdk/; crates/argus-provider-modal/; crates/argus-provider-runpod/; crates/argus-provider-custom/; crates/argus-cost-engine/; crates/argus-job-supervisor/; crates/argus-dataset-service/; crates/argus-evaluation-service/; crates/argus-artifact-registry/; crates/argus-voice-bridge/; apps/argus-tauri/; apps/argus-slint/; workers/remote-trainer/; workers/remote-evaluator/; workers/gguf-exporter/; schemas/forge/v1/; migrations/; configs/providers/; tests/unit/; tests/contract/; tests/integration/; tests/e2e/; tests/fault-injection/; infra/containers/; infra/cloud/; docs/architecture/; docs/security/; docs/runbooks/; packaging/.
+Fiecare crate are README, contract, teste și ownership; nu crea fișiere goale pentru a bifa structura.
+
+15. TESTE ȘI CRITERII DE ACCEPTARE
+T01: remote_only=true blochează orice proces local de training.
+T02: planul fără aprobare nu poate crea job facturabil.
+T03: token invalid/expirat, webhook fals, replay și scope greșit sunt respinse.
+T04: provider indisponibil -> alegere alternativă compatibilă sau fail closed, cu motiv.
+T05: lipsă GPU/VRAM/licență -> preflight refuză planul.
+T06: dataset invalid, PII sau licență incompatibilă -> upload refuzat conform politicii.
+T07: multipart upload întrerupt -> resume și SHA256 identic.
+T08: request duplicat -> un singur job remote.
+T09: restart Core/UI în timpul TRAINING -> reconectare, același provider_job_id, fără reantrenare.
+T10: evenimente duplicate/întârziate/out-of-order -> stare canonică corectă.
+T11: anulare -> status verificat la provider și cost final reconciliat.
+T12: pierdere conexiune -> stale, retry limitat, fără succes fals.
+T13: checkpoint resume -> parametri compatibili și trasabilitate.
+T14: candidat regresat -> gate blochează promovarea.
+T15: GGUF invalid / hash diferit / smoke failed -> READY interzis.
+T16: cuantizat vs baseline -> raport diferențe și praguri.
+T17: comandă vocală în română -> plan corect, subtitrări, confirmare înainte de plată.
+T18: UI Tauri/Slint -> aceeași stare și evenimente, fără progres sintetic.
+T19: secrete redactate din logs, export și audit; teste de egress și retenție.
+T20: integrare reală cu un furnizor GPU, un model mic și un dataset de test -> train, eval, export, download, reload și inferență reușite.
+T21: limite buget/estimări -> avertizare, stop unde posibil, fără afirmație falsă despre cost final.
+T22: fără modele/dataseturi în installer; source repo reproductibil; SBOM și licențe.
+
+16. ETAPE DE IMPLEMENTARE
+P0: baseline 4.5, contracte, schema evenimente, Core Host, SQLite, IPC, policy remote_only.
+P1: provider SDK + un adaptor real + mock provider; credential vault, cost approvals, lifecycle jobs.
+P2: dataset service + worker remote Unsloth/TRL/PEFT + checkpoints + observability.
+P3: evaluare baseline/candidat + GGUF + gate + registry + transfer resumable.
+P4: integrare Prime text/voce, avatar live și UI Tauri/Slint; AARE separat.
+P5: al doilea provider, fault injection, testare cost, securitate, release multiplatformă.
+Fiecare fază are demo end-to-end, raport de teste, artefacte și criterii de acceptare; nu se declară complet doar prin existența UI-ului.
+
+17. DECIZII DESCHISE
+Furnizorii contractați, regiunile permise, bugetul maxim, modelul de bază/licența, politica de date, retenția și targeturile OS se configurează explicit. Capacitățile și tarifele furnizorilor trebuie descoperite/validate la runtime, nu presupuse din această specificație. Integrarea Unsloth depinde de compatibilitatea modelului și GPU-ului și de licențele aplicabile.
