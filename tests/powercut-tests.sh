@@ -39,6 +39,25 @@ PC="$ROOT/tests/powercut.py"
 MATRIX="$WORK/matrix.md"
 : > "$MATRIX"
 
+SIGN="${CARGO_TARGET_DIR:-$ROOT/target}/release/sign-manifest"
+KERNEL_A="$ROOT/dist/esp/ARGUS/SLOT/A/KERNEL.ELF"
+KERNEL_B="$ROOT/dist/esp/ARGUS/SLOT/B/KERNEL.ELF"
+CONFIG="$ROOT/dist/esp/ARGUS/BOOT.CFG"
+INITRD="$ROOT/dist/esp/INITRD.BIN"
+KEY="$ROOT/keys/test/manifest-key.pem"
+OTHER_KEY="$ROOT/keys/test/other-key.pem"
+
+# resign_slot <out> <slot> <kernel> — sign a manifest for one slot over an
+# arbitrary kernel file, with the test key. Used to corrupt a candidate's
+# manifest and kernel while keeping the manifest otherwise well-formed.
+resign_slot() {
+    local out="$1" slot="$2" kernel="$3"
+    "$SIGN" sign --kernel "$kernel" --config "$CONFIG" --initrd "$INITRD" \
+        --slot "$slot" --security-version 2 --slot-generation 1 --manifest-version 1 \
+        --min-loader-version 3 --issued-counter 1 \
+        --key "$KEY" --out "$out" >/dev/null 2>&1
+}
+
 # --- the hook build ---------------------------------------------------------
 # W1 (a verified install) and W6 (a kernel confirmation) have no trigger in this
 # half of slice 3: their commits are real, the things that decide to make them
@@ -83,6 +102,30 @@ cut() {
     python3 "$PC" --image "$dir/dist/argus-disk.img" --step "$marker" \
         --log "$dir/$name.cut.log" --timeout 120
     CUT_RC=$?
+}
+
+# cut_text <dir> <literal> <name> — boot and kill the VM once that serial line
+# appears. The kernel announces no I/O port, so a cut *while the kernel runs*
+# can only be triggered on its own serial output: the loader has already
+# counted the attempt and handed over, the kernel's banner is on the wire, and
+# the QMP `quit` is the same hard stop as for the port-driven rows.
+#
+# A cut boot whose log carries no loader banner never reached ARGUS (OVMF hung
+# in BDS — the same firmware flake the other rows retry); the image is
+# untouched, so the cut is repeated.
+cut_text() {
+    local dir="$1" literal="$2" name="$3" attempt
+    for attempt in 1 2 3; do
+        python3 "$PC" --image "$dir/dist/argus-disk.img" --text "$literal" \
+            --log "$dir/$name.cut.log" --timeout 120
+        CUT_RC=$?
+        [ "$CUT_RC" -eq 0 ] && return 0
+        if ! grep -qa "\[ARGUS-LOADER\] stage=banner event=start" "$dir/$name.cut.log"; then
+            printf '\033[1;33m[powercut]\033[0m %s: the firmware never launched the loader — retrying the cut (%d)\n' "$name" "$attempt"
+            continue
+        fi
+        return 0
+    done
 }
 
 # next_boot <dir> <name> — remove the hook instruction, boot again.
@@ -155,7 +198,7 @@ expect_line() {
 }
 
 # ===========================================================================
-printf '\033[1m[powercut]\033[0m the power-cut matrix, W0-W8\n'
+printf '\033[1m[powercut]\033[0m the power-cut matrix, W0-W8 and W10-W15\n'
 build_hook
 cat > "$MATRIX" <<'HDR'
 # Power-cut matrix — `spec/boot-ab-v1.md` §10
@@ -165,6 +208,40 @@ the VM with QMP `quit` on the byte the loader puts on port `0xF4` immediately
 before the write; `[SIMULAT]` rows inject the sector tear offline, because QEMU
 cannot stop inside a write. The serial line is quoted from the log of the boot
 after the cut — the one that had to make sense of what was on the medium.
+
+Rows W0–W8 cut before the handoff. Rows W10–W15 cover the other half: a cut
+while the candidate kernel is running (the loader announces no port once the
+kernel runs, so the cut lands on the kernel's own banner), and a corrupted
+candidate kernel / manifest / ELF, a corrupted stable slot, both AB.META copies
+invalid, and a cut during the rollback boot. Their serial logs are committed
+under `artifacts/phase1/powercut-run/`.
+
+## Ce se întâmplă la o pană de curent (în română)
+
+- **Pană în timpul update-ului, înainte de predare (W0–W8).** Metadatele A/B au
+  două copii, iar commit-ul scrie doar copia care nu e cea mai recentă. O pană
+  pierde cel mult ultimul commit; copia bună rămâne, iar următorul boot
+  pornește slotul stabil. Update-ul întrerupt nu strică pornirea.
+- **Pană în timpul rulării candidatului (W10).** Încercarea e numărată durabil
+  înainte de handoff. După pană, următorul boot citește contorul cu unul mai
+  mare și mai încearcă; după a treia încercare epuizată candidatul e scos din
+  metadate, starea devine ROLLBACK și bootează slotul stabil A. Nu există a
+  patra încercare. (Observat: bootul de rollback are `boot_nonce=0`, deci
+  kernelul stabil sare peste confirmare în acel boot — vezi W10 (c).)
+- **Candidat corupt (W11 kernel, W12 manifest / ELF).** Loaderul refuză
+  candidatul cu codul lui (`E_KERNEL_DIGEST`, `E_SIG_INVALID`, `E_MAGIC`), nu
+  consumă nicio încercare, îl scoate din metadate (`E_AB_SLOT_INVALID`) și
+  verifică apoi slotul stabil A, pe care îl bootează.
+- **Slotul stabil corupt, fără candidat (W13).** Loaderul refuză cu
+  `E_KERNEL_DIGEST` și se oprește pe ecranul de refuz. Nu bootează în tăcere
+  slotul B.
+- **Ambele copii AB.META invalide (W14).** Starea e necunoscută: `E_AB_CORRUPT`,
+  niciun boot pe metadate ghicite, ecran de refuz. Recuperarea (T12–T15) nu e
+  încă implementată, deci mașina se oprește acolo — comportamentul documentat al
+  fazei, nu un boot.
+- **Pană în bootul de rollback, înainte ca kernelul stabil să confirme (W15).**
+  Starea de pe disc rămâne ROLLBACK; următorul boot o citește din nou și
+  bootează tot slotul stabil A.
 
 | Step | Injected fault | Next boot | Serial line that proves it |
 |---|---|---|---|
@@ -439,8 +516,209 @@ expect_line "W8b nothing left pending" 'pending_floor=0'
 expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W8b normal boot"
 row_close; drop_image "$dir"
 
+# ===========================================================================
+# W10-W15: the cut while the candidate runs, and the corrupted images.
+# ===========================================================================
+
+# --- W10: cut while the candidate kernel runs ------------------------------
+# The loader counts the attempt durably and hands over (W2/W3/W4); the cut lands
+# on the candidate kernel's own banner, while it runs, long before it can write
+# a confirmation. Three cuts in a row: the counter is durable across each one,
+# and the third attempt exhausts the candidate, so the next boot rolls back to
+# the stable slot instead of handing over a fourth time.
+printf '\n\033[1m-- W10: cut while the candidate kernel runs --\033[0m\n'
+dir="$WORK/w10"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 41 --state CANDIDATE_READY --default A \
+    --last-good A --candidate B --attempts 0 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
+put_meta "$img" "$dir/ab.meta"
+
+row_open "W10 (a)" "real power cut while the candidate kernel runs, attempt 1 (QMP quit on the kernel banner)"
+cut_text "$dir" "[ARGUS-KERNEL] stage=entry event=banner" w10a
+expect_status "$CUT_RC" 0 "W10a VM cut while the candidate kernel ran"
+expect_contains "$dir/w10a.cut.log" "stage=attempt event=consumed slot=B attempts_used=1 of=3" "W10a attempt 1 was counted before the handoff"
+expect_absent "$dir/w10a.cut.log" "stage=confirm event=written" "W10a the cut landed before the kernel confirmed"
+cut_text "$dir" "[ARGUS-KERNEL] stage=entry event=banner" w10b
+expect_status "$CUT_RC" 0 "W10b VM cut while the candidate kernel ran (attempt 2)"
+expect_absent "$dir/w10b.cut.log" "stage=confirm event=written" "W10b the cut landed before the kernel confirmed"
+LOG="$dir/w10b.cut.log"
+expect_line "W10a next boot reads attempts_used=1 from the medium" 'stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=1'
+row_close
+
+row_open "W10 (b)" "real power cut while the candidate kernel runs, attempt 2 (QMP quit on the kernel banner)"
+expect_contains "$dir/w10b.cut.log" "stage=attempt event=consumed slot=B attempts_used=2 of=3" "W10b attempt 2 was counted before the handoff"
+cut_text "$dir" "[ARGUS-KERNEL] stage=entry event=banner" w10c
+expect_status "$CUT_RC" 0 "W10c VM cut while the candidate kernel ran (attempt 3)"
+expect_absent "$dir/w10c.cut.log" "stage=confirm event=written" "W10c the cut landed before the kernel confirmed"
+LOG="$dir/w10c.cut.log"
+expect_line "W10b next boot reads attempts_used=2 from the medium" 'stage=meta event=state state=CANDIDATE_TRYING default=A candidate=B attempts_used=2'
+row_close
+
+row_open "W10 (c)" "real power cut while the candidate kernel runs, attempt 3 (QMP quit on the kernel banner)"
+expect_contains "$dir/w10c.cut.log" "stage=attempt event=consumed slot=B attempts_used=3 of=3" "W10c attempt 3 was counted before the handoff"
+next_boot "$dir" w10d
+expect_line "W10c rollback after the third attempt, no fourth handoff" 'stage=rollback event=exhausted slot=B attempts_used=3 target=A'
+expect_line "W10c the transition to ROLLBACK was logged" 'stage=state event=transition from=CANDIDATE_TRYING to=ROLLBACK trigger=exhausted'
+expect_absent "$LOG" "stage=attempt event=consumed" "W10c no attempt was consumed on the rollback boot"
+expect_contains "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W10c the stable slot A was verified and loaded"
+expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W10c the stable slot A was booted"
+expect_contains "$LOG" "[ARGUS-KERNEL] stage=entry event=banner" "W10c the stable kernel ran"
+expect_absent "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\B\\KERNEL.ELF" "W10c the exhausted candidate was not read"
+row_close; drop_image "$dir"
+
+# --- W11: corrupted candidate kernel ---------------------------------------
+# One byte flipped in \ARGUS\SLOT\B\KERNEL.ELF: the manifest is intact, so the
+# digest is what catches it. The candidate is removed (T11, E_AB_SLOT_INVALID)
+# without consuming an attempt, and the stable slot A is verified and booted.
+row_open "W11" "one byte flipped in the candidate kernel \\ARGUS\\SLOT\\B\\KERNEL.ELF"
+dir="$WORK/w11"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 41 --state CANDIDATE_READY --default A \
+    --last-good A --candidate B --attempts 0 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
+put_meta "$img" "$dir/ab.meta"
+cp "$KERNEL_B" "$dir/flipped.elf"
+python3 - "$dir/flipped.elf" <<'PY'
+import sys
+p = sys.argv[1]
+b = bytearray(open(p, 'rb').read())
+b[len(b) // 2] ^= 0x01
+open(p, 'wb').write(b)
+PY
+put_file "$img" "$dir/flipped.elf" ::/ARGUS/SLOT/B/KERNEL.ELF
+next_boot "$dir" w11
+expect_line "W11 candidate kernel refused on its digest" 'stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST'
+expect_line "W11 candidate removed, no attempt consumed" 'stage=slot event=invalid slot=B code=E_AB_SLOT_INVALID'
+expect_line "W11 transition logged for the invalid candidate" 'stage=state event=transition from=CANDIDATE_READY to=STABLE trigger=candidate_invalid code=E_KERNEL_DIGEST'
+expect_absent "$LOG" "stage=attempt event=consumed" "W11 no attempt was consumed"
+expect_contains "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W11 the stable slot A was verified and loaded"
+expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W11 the stable slot A was booted"
+expect_contains "$LOG" "[ARGUS-KERNEL] stage=entry event=banner" "W11 the stable kernel ran"
+row_close; drop_image "$dir"
+
+# --- W12: corrupted candidate manifest / invalid ELF ------------------------
+row_open "W12 (a)" "candidate manifest \\ARGUS\\SLOT\\B\\ARGUS.MF signed by the wrong key (bad signature)"
+dir="$WORK/w12a"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 41 --state CANDIDATE_READY --default A \
+    --last-good A --candidate B --attempts 0 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
+put_meta "$img" "$dir/ab.meta"
+"$SIGN" sign --kernel "$KERNEL_B" --config "$CONFIG" --initrd "$INITRD" \
+    --slot B --security-version 2 --slot-generation 1 --manifest-version 1 \
+    --min-loader-version 3 --issued-counter 1 \
+    --key "$OTHER_KEY" --key-id-from "$KEY" --out "$dir/badsig.mf" >/dev/null 2>&1
+put_file "$img" "$dir/badsig.mf" ::/ARGUS/SLOT/B/ARGUS.MF
+next_boot "$dir" w12a
+expect_line "W12a manifest signature refused" 'stage=manifest result=REFUSED code=E_SIG_INVALID'
+expect_line "W12a candidate removed, no attempt consumed" 'stage=slot event=invalid slot=B code=E_AB_SLOT_INVALID'
+expect_line "W12a transition logged for the invalid candidate" 'stage=state event=transition from=CANDIDATE_READY to=STABLE trigger=candidate_invalid code=E_SIG_INVALID'
+expect_absent "$LOG" "stage=attempt event=consumed" "W12a no attempt was consumed"
+expect_contains "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W12a the stable slot A was verified and loaded"
+expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W12a the stable slot A was booted"
+row_close; drop_image "$dir"
+
+row_open "W12 (b)" "candidate kernel \\ARGUS\\SLOT\\B\\KERNEL.ELF is not an ELF (manifest re-signed over it)"
+dir="$WORK/w12b"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 41 --state CANDIDATE_READY --default A \
+    --last-good A --candidate B --attempts 0 --slot A:STABLE,2,1,1 --slot B:CANDIDATE,2,1,1
+put_meta "$img" "$dir/ab.meta"
+python3 - "$dir/not-an-elf.elf" <<'PY'
+import sys
+open(sys.argv[1], 'wb').write(b'X' * 128)
+PY
+resign_slot "$dir/not-an-elf.mf" B "$dir/not-an-elf.elf"
+put_file "$img" "$dir/not-an-elf.elf" ::/ARGUS/SLOT/B/KERNEL.ELF
+put_file "$img" "$dir/not-an-elf.mf" ::/ARGUS/SLOT/B/ARGUS.MF
+next_boot "$dir" w12b
+expect_line "W12b invalid ELF refused at validation" 'stage=elf-validate result=REJECT code=E_MAGIC'
+expect_line "W12b candidate removed, no attempt consumed" 'stage=slot event=invalid slot=B code=E_AB_SLOT_INVALID'
+expect_line "W12b transition logged for the invalid candidate" 'stage=state event=transition from=CANDIDATE_READY to=STABLE trigger=candidate_invalid code=E_MAGIC'
+expect_absent "$LOG" "stage=attempt event=consumed" "W12b no attempt was consumed"
+expect_contains "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W12b the stable slot A was verified and loaded"
+expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W12b the stable slot A was booted"
+row_close; drop_image "$dir"
+
+# --- W13: corrupted stable slot, no candidate --------------------------------
+# Slot A's kernel flipped, metadata says A is the stable default and there is
+# no candidate. The loader must refuse with the code and stop; slot B on the
+# same disk is valid and must not be booted in silence.
+row_open "W13" "one byte flipped in the stable kernel \\ARGUS\\SLOT\\A\\KERNEL.ELF, no candidate"
+dir="$WORK/w13"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 41 --state STABLE --default A --last-good A \
+    --slot A:STABLE,2,1,1 --slot B:EMPTY,0,0,0
+put_meta "$img" "$dir/ab.meta"
+cp "$KERNEL_A" "$dir/flipped.elf"
+python3 - "$dir/flipped.elf" <<'PY'
+import sys
+p = sys.argv[1]
+b = bytearray(open(p, 'rb').read())
+b[len(b) // 2] ^= 0x01
+open(p, 'wb').write(b)
+PY
+put_file "$img" "$dir/flipped.elf" ::/ARGUS/SLOT/A/KERNEL.ELF
+next_boot "$dir" w13
+expect_line "W13 stable kernel refused on its digest" 'stage=kernel-digest result=REFUSED code=E_KERNEL_DIGEST'
+expect_line "W13 the boot is refused, not handed over" 'stage=handoff result=REFUSED reason=security_policy stage=slot code=E_KERNEL_DIGEST'
+expect_absent "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W13 no handoff"
+expect_absent "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\B\\KERNEL.ELF" "W13 slot B was not silently booted"
+expect_absent "$LOG" "[ARGUS-KERNEL] stage=entry event=banner" "W13 no kernel ran"
+row_close; drop_image "$dir"
+
+# --- W14: both AB.META copies invalid ----------------------------------------
+# Both copies carry the magic and both CRCs fail: the state is unrecoverable.
+# Documented behaviour (§9): E_AB_CORRUPT, RECOVERY, no guessed boot. Recovery
+# (T12-T15) is not implemented in this slice, so the machine stops on the
+# refusal screen; the row records that, it does not pretend otherwise.
+row_open "W14" "both AB.META copies invalid (CRC fail in copy A and copy B)"
+dir="$WORK/w14"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 42 --state STABLE --default A --last-good A \
+    --slot A:STABLE,2,1,1 --slot B:EMPTY,0,0,0
+python3 - "$dir/ab.meta" <<'PY'
+import sys
+p = sys.argv[1]
+b = bytearray(open(p, 'rb').read())
+b[0x10] ^= 0x01      # copy A: seq
+b[0x1010] ^= 0x01    # copy B: seq
+open(p, 'wb').write(b)
+PY
+put_meta "$img" "$dir/ab.meta"
+assert_torn "W14" "$dir/ab.meta" A
+assert_torn "W14" "$dir/ab.meta" B
+next_boot "$dir" w14
+expect_line "W14 both copies invalid" 'stage=meta event=corrupt detail="copy A crc fail, copy B crc fail" code=E_AB_CORRUPT'
+expect_line "W14 recovery, no guessed boot" 'stage=state event=transition from=UNKNOWN to=RECOVERY trigger=metadata_refused code=E_AB_CORRUPT'
+expect_line "W14 the boot stops on the refusal" 'stage=handoff result=REFUSED reason=metadata_refused code=E_AB_CORRUPT'
+expect_absent "$LOG" "[ARGUS-KERNEL] stage=entry event=banner" "W14 no kernel ran"
+row_close; drop_image "$dir"
+
+# --- W15: cut during the rollback boot, before the stable kernel confirms ----
+# The record is ROLLBACK: the loader reads it, hands over the stable slot and
+# arms the handoff nonce (W9). The cut lands on the stable kernel's banner,
+# before it writes a confirmation. The record on the medium is still ROLLBACK,
+# so the next boot must read ROLLBACK again and boot the stable slot.
+row_open "W15" "real power cut during the rollback boot, on the stable kernel's banner before it confirms"
+dir="$WORK/w15"; img="$(fresh "$dir")"
+python3 "$META" write "$dir/ab.meta" --seq 45 --state ROLLBACK --default A --last-good A \
+    --slot A:STABLE,2,1,1 --slot B:EMPTY,0,0,0
+put_meta "$img" "$dir/ab.meta"
+cut_text "$dir" "[ARGUS-KERNEL] stage=entry event=banner" w15a
+expect_status "$CUT_RC" 0 "W15 VM cut during the rollback boot"
+expect_contains "$dir/w15a.cut.log" "stage=rollback event=confirmed" "W15 the rollback boot started from ROLLBACK"
+expect_contains "$dir/w15a.cut.log" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W15 the stable slot A was handed over"
+expect_absent "$dir/w15a.cut.log" "stage=confirm event=written" "W15 the cut landed before the stable kernel confirmed"
+next_boot "$dir" w15b
+expect_line "W15 next boot is still in the rollback state" 'stage=meta event=state state=ROLLBACK default=A'
+expect_line "W15 the stable slot boots again" 'stage=rollback event=confirmed detail="rollback already durable, the stable slot boots" slot=A'
+expect_contains "$LOG" "stage=kernel-read event=ok path=\\ARGUS\\SLOT\\A\\KERNEL.ELF" "W15 the stable slot A was loaded"
+expect_contains "$LOG" "[ARGUS-LOADER] stage=handoff event=jump" "W15 the stable slot A was booted"
+row_close; drop_image "$dir"
+
 printf '\n'
 printf '\033[1m[powercut]\033[0m matrix written to %s\n' "$MATRIX"
 mkdir -p "$ROOT/artifacts/phase1"
 cp "$MATRIX" "$ROOT/artifacts/phase1/powercut-matrix.md"
-summary "power-cut matrix (W0-W8)"
+# The serial logs of the W10-W15 rows, committed as the evidence behind the
+# matrix lines. The scratch directory is outside /home and does not survive.
+LOGDIR="$ROOT/artifacts/phase1/powercut-run"
+rm -rf "$LOGDIR"; mkdir -p "$LOGDIR"
+for f in w10a.cut.log w10b.cut.log w10c.cut.log w10d.log \
+         w11.log w12a.log w12b.log w13.log w14.log w15a.cut.log w15b.log; do
+    [ -f "$WORK/$f" ] && cp "$WORK/$f" "$LOGDIR/$f"
+done
+summary "power-cut matrix (W0-W8, W10-W15)"
