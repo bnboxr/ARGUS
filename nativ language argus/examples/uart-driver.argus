@@ -1,0 +1,51 @@
+[[start]]
+[[effects io, device]]
+
+// 268435456 = 0x1000_0000
+// The register map below is identical in stages A, B and C: only the `at`
+// clause of the device header changes (in B the address is an input port).
+[[device uart : at 268435456:u64, span 8:u64]]
+  [[register status : 0:u64, u8, read,  volatile]]
+  [[register data   : 4:u64, u8, write, volatile]]
+[[end]]
+
+// Trimite un octet dispozitivului: o singură scriere volatilă.
+[[region send : (byte:u8) -> (done:u8) !device]]
+  uart.data, byte >> write
+  0:u8 >> done
+[[end]]
+
+// Așteaptă STATUS bit 0, cel mult 16 citiri. Fiecare citire e un acces
+// volatil, în ordinea programului: nicio re-citire nu e fuzionată sau scoasă.
+[[region wait_ready : (tries:u64) -> (ok:bool) !device]]
+  tries, 16:u64 >> lt >> pending
+  pending >> fork >> attempt, expired
+  [[attempt]]
+    uart.status >> read >> seen
+    seen, 1:u8 >> and >> bit
+    bit, 0:u8 >> eq >> idle
+    idle >> fork >> retry, ready
+    [[retry]]
+      tries, 1:u64 >> add! >> next
+      next >> reenter wait_ready
+    [[end]]
+    [[ready]]
+      bit, 1:u8 >> eq >> ok
+    [[end]]
+  [[end]]
+  [[expired]]
+    pending >> ok
+  [[end]]
+[[end]]
+
+0:u64 >> wait_ready >> device_up
+device_up >> fork >> transmit, give_up
+[[transmit]]
+  65:u8 >> send >> sent
+  0:u8 >> code
+[[end]]
+[[give_up]]
+  1:u8 >> code
+[[end]]
+code >> !exit
+[[end]]

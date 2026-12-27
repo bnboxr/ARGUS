@@ -1,0 +1,633 @@
+{
+  "scop": "Măsurători ale unor compilări anterioare. Nu validează executabilul curent.",
+  "long-completion-timeout": {
+    "build": "5880569f98453924",
+    "status": "failed",
+    "checks": [
+      {
+        "name": "pretrained_gguf_matches_local_manifest",
+        "status": "passed"
+      },
+      {
+        "name": "actual_hardware_snapshot",
+        "status": "passed",
+        "architecture": "x86_64",
+        "logical_cpus": 9,
+        "available_ram_bytes": 9595723776,
+        "total_ram_bytes": 10451402752,
+        "gpu_count": 0,
+        "workspace_free_bytes": null
+      },
+      {
+        "name": "model_imported_through_public_catalog",
+        "status": "passed",
+        "size": 396704608
+      },
+      {
+        "name": "real_model_activated_with_bundled_backend",
+        "status": "passed",
+        "load_ms": 5721
+      },
+      {
+        "name": "owned_cpu_server_matches_bundled_executable",
+        "status": "passed",
+        "executable": "llama-server-avx2",
+        "threads": 1,
+        "context": 40960,
+        "gpu_layers": 0
+      },
+      {
+        "name": "kernel_reports_threads_for_owned_server",
+        "status": "passed",
+        "pid": 120,
+        "linux_threads_after_activation": 19
+      },
+      {
+        "name": "reported_cpu_budget_matches_running_engine",
+        "status": "passed",
+        "generation_threads": 1,
+        "batch_threads": 7
+      },
+      {
+        "name": "measured_policy_and_native_training_window_bound_real_context",
+        "status": "passed",
+        "runtime_context": {
+          "available_ram_bytes": 9586044928,
+          "batch_threads": 7,
+          "batch_tokens": 256,
+          "cache_type": "q8_0",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 2495610880,
+          "estimated_ram_bytes": 3735030328,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "model": "local:a9d8e0268231b894725f484ed3b0bd6ca02cdd934213e3be8a08928ec2c1267f",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31057,
+          "training_context_tokens": 40960
+        }
+      },
+      {
+        "name": "pretrained_neural_inference_generates_tokens",
+        "status": "passed",
+        "usage": {
+          "completion_tokens": 10,
+          "prompt_tokens": 46,
+          "total_tokens": 56,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "unique_challenge": "baa820c6e3",
+        "observed": "baa820c6e3"
+      },
+      {
+        "name": "fresh_random_challenge_reproduced_exactly",
+        "status": "passed"
+      }
+    ],
+    "elapsed_seconds": 1309.16,
+    "stage": "autocomplete",
+    "error": "Motorul AI nu a făcut progres în timpul alocat (încercare 2/2)",
+    "core_sha256": "708ff13fcaad6fce85220811e7593ccb86edc6d2354a171ffb0f4fc37c68ff06",
+    "llama_server_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86"
+  },
+  "long-completion-result": {
+    "build": "5880569f98453924",
+    "status": "passed",
+    "checks": [
+      {
+        "name": "pretrained_gguf_matches_local_manifest",
+        "status": "passed"
+      },
+      {
+        "name": "actual_hardware_snapshot",
+        "status": "passed",
+        "architecture": "x86_64",
+        "logical_cpus": 9,
+        "available_ram_bytes": 9617108992,
+        "total_ram_bytes": 10451402752,
+        "gpu_count": 0,
+        "workspace_free_bytes": null
+      },
+      {
+        "name": "model_imported_through_public_catalog",
+        "status": "passed",
+        "size": 396704608
+      },
+      {
+        "name": "real_model_activated_with_bundled_backend",
+        "status": "passed",
+        "load_ms": 2670
+      },
+      {
+        "name": "owned_cpu_server_matches_bundled_executable",
+        "status": "passed",
+        "executable": "llama-server-avx2",
+        "threads": 1,
+        "context": 40960,
+        "gpu_layers": 0
+      },
+      {
+        "name": "kernel_reports_threads_for_owned_server",
+        "status": "passed",
+        "pid": 60,
+        "linux_threads_after_activation": 19
+      },
+      {
+        "name": "reported_cpu_budget_matches_running_engine",
+        "status": "passed",
+        "generation_threads": 1,
+        "batch_threads": 7
+      },
+      {
+        "name": "measured_policy_and_native_training_window_bound_real_context",
+        "status": "passed",
+        "runtime_context": {
+          "available_ram_bytes": 9613402112,
+          "batch_threads": 7,
+          "batch_tokens": 256,
+          "cache_type": "q8_0",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 2495610880,
+          "estimated_ram_bytes": 3735030328,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "model": "local:ef83d6c6d2eac36eae9605ad76248352c245f9eac0af182fa65c6d9a28334be2",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31057,
+          "training_context_tokens": 40960
+        }
+      },
+      {
+        "name": "pretrained_neural_inference_generates_tokens",
+        "status": "passed",
+        "usage": {
+          "completion_tokens": 9,
+          "prompt_tokens": 46,
+          "total_tokens": 55,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          }
+        },
+        "unique_challenge": "3fa5705fc4",
+        "observed": "3fa5705fc4"
+      },
+      {
+        "name": "fresh_random_challenge_reproduced_exactly",
+        "status": "passed"
+      },
+      {
+        "name": "public_core_completion_sent_full_master_to_real_model",
+        "status": "passed",
+        "returned_insertion": "2"
+      },
+      {
+        "name": "full_policy_token_evaluation_and_real_generated_tokens",
+        "status": "passed",
+        "prompt_tokens": 31123,
+        "generated_tokens": 11
+      },
+      {
+        "name": "public_core_correct_python_insertion",
+        "status": "passed"
+      },
+      {
+        "name": "active_model_has_canonical_prompt_binding",
+        "status": "passed"
+      },
+      {
+        "name": "inference_preserved_original_weight_hash",
+        "status": "passed"
+      },
+      {
+        "name": "public_stop_unloads_runtime",
+        "status": "passed"
+      },
+      {
+        "name": "automatic_restart_reuses_previously_selected_gguf",
+        "status": "passed",
+        "load_ms": 3245
+      }
+    ],
+    "elapsed_seconds": 1355.83,
+    "completion": {
+      "insertion": "2",
+      "expected": "2",
+      "correct": true,
+      "elapsed_seconds": 83.57
+    },
+    "core_sha256": "708ff13fcaad6fce85220811e7593ccb86edc6d2354a171ffb0f4fc37c68ff06",
+    "llama_server_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86"
+  },
+  "probe": {
+    "synthetic": true,
+    "core_sha256": "eb909206cbc1c8775fc35dda43c0da9b1c90cff95ab89cf3ec5c3a17576d5741",
+    "cases": [
+      {
+        "prefix_requested": 0,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1252,
+        "runtime": {
+          "available_ram_bytes": 8457003008,
+          "batch_threads": 3,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 0,
+        "completion_ms": 7783,
+        "usage": {
+          "elapsed_ms": 7506,
+          "evaluation_ms": 352.809,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 7506,
+              "first_output_event_ms": 7151,
+              "headers_ms": 73,
+              "prefill": {
+                "advances": 122,
+                "cache": 0,
+                "first_ms": 76,
+                "last_ms": 7151,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094369528-17-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 9460
+      },
+      {
+        "prefix_requested": 27648,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1258,
+        "runtime": {
+          "available_ram_bytes": 8382361600,
+          "batch_threads": 4,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 6299,
+        "warm_prompt_n": 27648,
+        "completion_ms": 2248,
+        "usage": {
+          "elapsed_ms": 2136,
+          "evaluation_ms": 372.855,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 2136,
+              "first_output_event_ms": 1762,
+              "headers_ms": 63,
+              "prefill": {
+                "advances": 14,
+                "cache": 27648,
+                "first_ms": 195,
+                "last_ms": 1762,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094385311-64-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 10230
+      },
+      {
+        "prefix_requested": 31000,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1257,
+        "runtime": {
+          "available_ram_bytes": 8875855872,
+          "batch_threads": 4,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 7397,
+        "warm_prompt_n": 31000,
+        "completion_ms": 617,
+        "usage": {
+          "elapsed_ms": 484,
+          "evaluation_ms": 375.415,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 484,
+              "first_output_event_ms": 109,
+              "headers_ms": 61,
+              "prefill": {
+                "advances": 1,
+                "cache": 31000,
+                "first_ms": 109,
+                "last_ms": 109,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094396785-112-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 9718
+      }
+    ],
+    "status": "passed",
+    "scope": "Untrained one-layer GGUF. Transport only. No quality assessment.",
+    "gguf_sha256": "71136cacd364fe56bd241122abf09a41453395e203c10b0bc7316fc7c7e6752d"
+  },
+  "repetare": {
+    "synthetic": true,
+    "core_sha256": "87d568b2dfdff946483729cddc76a4152ea5a65f43158d5c5a83b82f3a113e8a",
+    "cases": [
+      {
+        "prefix_requested": 0,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1242,
+        "runtime": {
+          "available_ram_bytes": 9071857664,
+          "batch_threads": 4,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 0,
+        "completion_ms": 8414,
+        "usage": {
+          "elapsed_ms": 8200,
+          "evaluation_ms": 349.829,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 8200,
+              "first_output_event_ms": 7848,
+              "headers_ms": 56,
+              "prefill": {
+                "advances": 122,
+                "cache": 0,
+                "first_ms": 59,
+                "last_ms": 7847,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094523643-17-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 10422
+      },
+      {
+        "prefix_requested": 27648,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1035,
+        "runtime": {
+          "available_ram_bytes": 9072492544,
+          "batch_threads": 6,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 5608,
+        "warm_prompt_n": 27648,
+        "completion_ms": 2035,
+        "usage": {
+          "elapsed_ms": 1822,
+          "evaluation_ms": 321.372,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 1822,
+              "first_output_event_ms": 1500,
+              "headers_ms": 55,
+              "prefill": {
+                "advances": 14,
+                "cache": 27648,
+                "first_ms": 156,
+                "last_ms": 1493,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094539194-65-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 9104
+      },
+      {
+        "prefix_requested": 31000,
+        "build": "b3abb3d82b67c21a",
+        "activation_ms": 1236,
+        "runtime": {
+          "available_ram_bytes": 8692338688,
+          "batch_threads": 4,
+          "batch_tokens": 256,
+          "cache_type": "f16",
+          "context_tokens": 40960,
+          "estimated_kv_bytes": 5242880,
+          "estimated_ram_bytes": 611088288,
+          "generation_threads": 1,
+          "master_sha256": "9515014aadcb93b43fde7e9774b1fe296184539748ce2bd31cdda047311afc5a",
+          "physical_batch_tokens": 64,
+          "policy_template_tokens": 31053,
+          "training_context_tokens": 40960
+        },
+        "engine_sha256": "3e1da720068345c4c1ea2dc9b752785c776093417e740a91a17137faf60c0e86",
+        "preparation_ms": 6736,
+        "warm_prompt_n": 31000,
+        "completion_ms": 628,
+        "usage": {
+          "elapsed_ms": 469,
+          "evaluation_ms": 367.536,
+          "generated_tokens": 192,
+          "prompt_tokens": 31119
+        },
+        "transport": {
+          "absolute_maximum_ms": 10800000,
+          "attempt_timings": [
+            {
+              "elapsed_ms": 469,
+              "first_output_event_ms": 98,
+              "headers_ms": 54,
+              "prefill": {
+                "advances": 1,
+                "cache": 31000,
+                "first_ms": 98,
+                "last_ms": 98,
+                "processed": 31119,
+                "total": 31119
+              }
+            }
+          ],
+          "attempts": 1,
+          "first_event_timeout_ms": 180000,
+          "idle_timeout_ms": 40000,
+          "prefill_allowance_ms": 9900000,
+          "request_id": "1797094549699-115-12",
+          "retries": [],
+          "total_timeout_ms": 900000
+        },
+        "transport_verified": true,
+        "elapsed_ms": 9024
+      }
+    ],
+    "status": "passed",
+    "scope": "Untrained one-layer GGUF. Transport only. No quality assessment.",
+    "gguf_sha256": "71136cacd364fe56bd241122abf09a41453395e203c10b0bc7316fc7c7e6752d"
+  },
+  "prefixuri_istorice_fara_cache": [
+    {
+      "tokens": 3072,
+      "bytes": 187220692,
+      "sha256": "9a63e30b1121d698762ec3d25329e60f9e899554575f332f9ae787053ab6f77d",
+      "parts_verified": 1,
+      "compressed_bytes": 180678225,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 7168,
+      "bytes": 436847316,
+      "sha256": "74f1596de83d230b0e2ff0590a8f9d0e63630a42a38a7b0e8b6b9151374b8309",
+      "parts_verified": 3,
+      "compressed_bytes": 421601743,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 11264,
+      "bytes": 686473940,
+      "sha256": "3d3e0f1f90803554cb31943d4f3ceb056adc468909a15e58566fc670e26e8cd1",
+      "parts_verified": 4,
+      "compressed_bytes": 662461643,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 15360,
+      "bytes": 936100564,
+      "sha256": "8c025e959456be5ce9cf4e03bb3f9fbaa605293145cb044b1033d3830c57f915",
+      "parts_verified": 5,
+      "compressed_bytes": 903529461,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 19456,
+      "bytes": 1185727188,
+      "sha256": "06bd09c2f5f8af769569c9411daafb82cfa5e37deb0ce54334677cbac685391b",
+      "parts_verified": 7,
+      "compressed_bytes": 1144322851,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 23552,
+      "bytes": 1435353812,
+      "sha256": "7b9f64d8a52e90d13293eb183cc9959571f974f9a978be626f9724f3fa7f8051",
+      "parts_verified": 8,
+      "compressed_bytes": 1385136661,
+      "build": "5880569f98453924"
+    },
+    {
+      "tokens": 27648,
+      "bytes": 1684980436,
+      "sha256": "c5e524c6ab426cb0b24cc176f5640bbe908bc2308dbf1c2f046178d07e5bd68f",
+      "parts_verified": 9,
+      "compressed_bytes": 1625914569,
+      "build": "5880569f98453924"
+    }
+  ]
+}

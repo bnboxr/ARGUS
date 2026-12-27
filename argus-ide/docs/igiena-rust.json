@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "id": "igiena-rust",
+  "version": 1,
+  "permissions": ["read", "diagnostics", "propose", "rules"],
+  "commands": {
+    "verifica-marcaje": { "op": "check", "find": "todo!()" },
+    "expliciteaza-eroarea": { "op": "replace", "find": ".unwrap()", "by": ".expect(\"valoare necesară\")" }
+  },
+  "rules": [
+    { "stage": "before_patch", "id": "marcaje", "path": "*", "forbid": "<<<<<<< " },
+    { "stage": "before_apply", "id": "marcaje", "path": "*", "forbid": "<<<<<<< " },
+    { "stage": "before_apply", "id": "intrare", "path": "src/main.rs", "require": "fn main(" }
+  ]
+}
