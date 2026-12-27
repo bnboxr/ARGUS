@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Corrupt a copy of the kernel ELF three ways, one per output file."""
+"""Corrupt a copy of the kernel ELF five ways, one per output file."""
 import struct, sys, pathlib
 
 src = pathlib.Path(sys.argv[1]).read_bytes()
@@ -26,4 +26,30 @@ for i in range(struct.unpack_from("<H", src, 0x38)[0]):
         struct.pack_into("<Q", b, base + 0x18, 0xFFFF_FFFF_0000_0000)
         break
 save("vaddr-unusable.elf", b)
-print("wrote 3 corrupted kernels to", out)
+
+# 4. two PT_LOAD segments with disjoint p_vaddr but the same p_paddr
+#    -> expect E_SEGMENTS_OVERLAP. The second PT_LOAD keeps its file contents
+#    and its p_paddr is pointed at the first segment's load address, while its
+#    p_vaddr moves to 0x2000000 (32 MiB, inside QEMU's 128 MiB of usable RAM).
+#    Both addresses pass the usable-memory check; only the overlap on the load
+#    address catches it.
+b = bytearray(src)
+loads = []
+for i in range(struct.unpack_from("<H", src, 0x38)[0]):
+    base = e_phoff + i * 56
+    if struct.unpack_from("<I", b, base)[0] == 1:
+        loads.append(base)
+assert len(loads) >= 2, "kernel must have at least two PT_LOAD segments"
+first_paddr = struct.unpack_from("<Q", src, loads[0] + 0x18)[0]
+struct.pack_into("<Q", b, loads[1] + 0x10, 0x2000000)      # p_vaddr, disjoint
+struct.pack_into("<Q", b, loads[1] + 0x18, first_paddr)    # p_paddr, overlaps
+save("paddr-overlap.elf", b)
+
+# 5. p_memsz above the loader ceiling -> expect E_SEGMENT_TOO_LARGE
+#    First PT_LOAD's p_memsz (phdr+0x28) set to 1 GiB. p_filesz stays small,
+#    so p_filesz <= p_memsz still holds.
+b = bytearray(src)
+struct.pack_into("<Q", b, loads[0] + 0x28, 0x4000_0000)
+save("memsz-too-large.elf", b)
+
+print("wrote 5 corrupted kernels to", out)
