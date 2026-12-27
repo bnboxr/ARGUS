@@ -1,3 +1,5 @@
+> **SUPERSEDED** — înlocuit de `design/particle-boot-animation-v1.md` (decizia proprietarului, 2026-12-21: logo-particulele înlocuiesc scenariul EMBER D1–D3). Nu se implementează; păstrat ca istoric.
+
 # ARGUS — Scenariu tehnic al animației cinematice de boot, v1
 
 ### Pânză de referință 1920×1080. Autorat, nu măsurat (referința e un singur PNG, fără timpi).
