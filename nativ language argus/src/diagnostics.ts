@@ -1,8 +1,19 @@
 // ARGUS seed compiler — diagnostics.
+//
+// A diagnostic is `<file>:<line>:<col>: error: <message>`. Stage 4 (modules)
+// adds two things and nothing else: the file part may name an imported file
+// (the root file is printed as it was given), and a diagnostic may be a `note`
+// that points at a declaration in another file:
+//
+//   main.argus:6:15: error: ...
+//   uart.argus:14:1: note: 'send' declared here
 
 export interface Diag {
+  /** File the diagnostic belongs to; absent means the root file. */
+  file?: string;
   line: number;
   col: number;
+  severity?: "error" | "note";
   message: string;
 }
 
@@ -23,7 +34,9 @@ export class CompileError extends Error {
 }
 
 export function formatDiag(file: string, d: Diag): string {
-  return `${file}:${d.line}:${d.col}: error: ${d.message}`;
+  const where = d.file ?? file;
+  const severity = d.severity ?? "error";
+  return `${where}:${d.line}:${d.col}: ${severity}: ${d.message}`;
 }
 
 /**

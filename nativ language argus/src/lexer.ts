@@ -23,6 +23,7 @@ export type TokenKind =
   | "rparen"
   | "dot"
   | "arrow"
+  | "string"
   | "newline"
   | "eof";
 
@@ -192,6 +193,22 @@ export function lex(src: string, file: string): Token[] {
     if (c === ".") {
       push("dot", ".", line, col);
       advance(1);
+      continue;
+    }
+
+    // A quoted path: the first text literal of the language, and only in
+    // import lines (`[[takes "uart.argus"]]`). No escapes: a path ends at the
+    // next '"' and may not span a line.
+    if (c === '"') {
+      const atLine = line;
+      const atCol = col;
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"' && src[j] !== "\n") j += 1;
+      if (src[j] !== '"') {
+        fail("unterminated path — a path closes with '\"' on the same line", atLine, atCol);
+      }
+      push("string", src.slice(i + 1, j), atLine, atCol);
+      advance(j + 1 - i);
       continue;
     }
 

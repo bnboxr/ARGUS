@@ -276,10 +276,12 @@ export function generateX86_64(
     const n = portSlotName(p.name);
     if (!entrySlots.has(n)) entrySlots.set(n, nextEntrySlot++);
   }
-  // The loader contract for a window (stage C): rdi is the base, rsi is the
-  // length. They land in entry slots 2 and 3 — the port's own slot, then the
-  // slot right after it — and every region reaches both through r15.
-  const windowLenSlot = checked.windowPort !== null ? nextEntrySlot++ : null;
+  // The loader contract (stage C): rdi is the entry port's handle (or a
+  // window's base), rsi the window's length. With an entry port the slots are
+  // fixed — slot 2 is rdi, slot 3 is rsi, reserved whether or not this
+  // program has a window — and the first buffer starts at slot 4, in the
+  // program's own entry frame (stage 4: a module's buffer lives there too).
+  const windowLenSlot = prog.ports.length > 0 ? nextEntrySlot++ : null;
   // Buffers occupy a block of slots in the entry frame, zeroed by the prologue.
   const bufferSlots = new Map<string, { slot: number; qwords: number; bytes: number }>();
   for (const b of prog.buffers) {
@@ -942,7 +944,7 @@ export function generateX86_64(
   for (const p of prog.ports) {
     storeRegToEntrySlot("rdi", entryPortSlots.get(p.name)!);
   }
-  if (windowLenSlot !== null) storeRegToEntrySlot("rsi", windowLenSlot);
+  if (checked.windowPort !== null && windowLenSlot !== null) storeRegToEntrySlot("rsi", windowLenSlot);
 
   // A buffer starts at zero: the prologue zeroes its block of the entry frame,
   // so no byte of a buffer is ever uninitialised. rdi and rsi are already in

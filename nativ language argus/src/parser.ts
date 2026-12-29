@@ -85,6 +85,8 @@ const RESERVED = new Set<string>([
   "buffer",
   "memory",
   "write",
+  "gives",
+  "takes",
   ...OPERATIONS,
   ...INT_TYPES,
   "bool",
@@ -271,7 +273,50 @@ export interface ExitStmt {
   col: number;
 }
 
+/**
+ * `[[takes "uart.argus"]]` — stage 4, variant 1: the importer names a file and
+ * receives every name that file gives out. The path is relative to the
+ * importing file's directory.
+ */
+export interface ImportDecl {
+  path: string;
+  /** Location of the [[takes tag. */
+  line: number;
+  col: number;
+  /** Location of the quoted path — where an import is reported. */
+  pathLine: number;
+  pathCol: number;
+}
+
+/** `[[gives uart, send, wait_ready]]` — the names a module gives out. */
+export interface GivesEntry {
+  name: string;
+  line: number;
+  col: number;
+}
+
+export interface GivesDecl {
+  entries: GivesEntry[];
+  line: number;
+  col: number;
+}
+
+/** Header lines: imports, the gives list, and whether the file is a program. */
+export interface FileHeader {
+  imports: ImportDecl[];
+  gives: GivesDecl | null;
+  /** True when the first line after the header is `[[start]]` / `[[start (…)]]. */
+  startsProgram: boolean;
+}
+
 export interface Program {
+  kind: "program";
+  file: string;
+  startLine: number;
+  startCol: number;
+  imports: ImportDecl[];
+  /** A program cannot be imported, so it never has a [[gives]] list. */
+  gives: null;
   /** Effect row of the graph. Absent row defaults to {io} (harness profile). */
   effects: Set<string>;
   hasEffectsDecl: boolean;
@@ -284,6 +329,24 @@ export interface Program {
   body: Stmt[];
   exit: ExitStmt;
 }
+
+/**
+ * A module (stage 4): declarations only. It has no [[start]], no graph body
+ * and no [[end]] of its own, so it has no !exit and no graph effect row. Each
+ * region carries its own effect annotation as before.
+ */
+export interface ModuleAst {
+  kind: "module";
+  file: string;
+  imports: ImportDecl[];
+  gives: GivesDecl | null;
+  devices: DeviceDef[];
+  windows: WindowDef[];
+  buffers: BufferDef[];
+  regions: RegionDef[];
+}
+
+export type UnitAst = Program | ModuleAst;
 
 // --- token lines ------------------------------------------------------------
 
@@ -422,10 +485,14 @@ class Parser {
   i = 0;
   depth = 0;
   readonly regionResults: Map<string, number>;
+  imports: ImportDecl[] = [];
+  gives: GivesDecl | null = null;
 
   constructor(
     readonly lines: Token[][],
     readonly file: string,
+    /** Region names that come from imported modules: `x >> name >> y` is a call. */
+    readonly externalRegions: Set<string> = new Set(),
   ) {
     this.regionResults = prescanRegions(lines);
   }
@@ -435,31 +502,143 @@ class Parser {
     throw new CompileError(this.file, [{ line: t?.line ?? 1, col: t?.col ?? 1, message }]);
   }
 
-  parseProgram(): Program {
-    const first = this.lines[0];
-    if (!first) this.fail(undefined, "a program starts with [[start]]");
-    let ports: Port[] = [];
-    if (first.length === 1 && first[0]!.kind === "start") {
-      // `[[start]]`: no entry ports, the loader's handle is ignored.
-    } else if (first[0]!.kind === "tagopen" && first[0]!.text === "start") {
-      ports = this.parseStartLine(first);
-    } else {
-      this.fail(first[0], "a program starts with [[start]]");
+  /**
+   * The header: `[[takes "path"]]` lines and, in a module, one `[[gives …]]`.
+   * Both stand before any declaration or `[[start]]`. Leaves `this.i` on the
+   * first line after the header.
+   */
+  parseHeaderLines(): void {
+    for (;;) {
+      const line = this.lines[this.i];
+      if (!line || line[0]!.kind !== "tagopen") break;
+      const word = line[0]!.text;
+      if (word === "takes") {
+        this.imports.push(this.parseTakesLine(line));
+        this.i += 1;
+        continue;
+      }
+      if (word === "gives") {
+        if (this.gives !== null) {
+          this.fail(line[0], "[[gives]] is declared once per module — a second [[gives]] line is a duplicate");
+        }
+        this.gives = this.parseGivesLine(line);
+        this.i += 1;
+        continue;
+      }
+      break;
     }
-    this.i = 1;
+  }
 
-    let effects = new Set<string>(["io"]);
-    let hasEffectsDecl = false;
-    const row = this.lines[this.i];
-    if (row && row[0]!.kind === "tagopen" && row[0]!.text === "effects") {
-      effects = this.parseEffectsRow(row);
-      hasEffectsDecl = true;
-      this.i += 1;
+  /** `[[takes "uart.argus"]]` — one quoted path, relative to this file. */
+  parseTakesLine(line: Token[]): ImportDecl {
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[takes");
+    if (tag.text !== "takes") this.fail(tag, "expected [[takes");
+    const pathTok = r.next();
+    if (!pathTok || pathTok.kind !== "string") {
+      this.fail(pathTok ?? tag, `[[takes]] needs a quoted path, e.g. [[takes "uart.argus"]]`);
+    }
+    if (pathTok.text === "") {
+      this.fail(pathTok, "[[takes]] needs a non-empty path");
+    }
+    if (r.peek()?.kind !== "tagclose") {
+      this.fail(r.peek() ?? pathTok, `[[takes]] takes exactly one path, e.g. [[takes "uart.argus"]]`);
+    }
+    r.expect("tagclose", "expected ']]' to close [[takes");
+    r.endOfLine();
+    return {
+      path: pathTok.text,
+      line: tag.line,
+      col: tag.col,
+      pathLine: pathTok.line,
+      // The column of the path text itself, one past the opening quote:
+      // `[[takes "uart.argus"]]` reports at column 10.
+      pathCol: pathTok.col + 1,
+    };
+  }
+
+  /** `[[gives uart, send, wait_ready]]` — the declarations a module gives out. */
+  parseGivesLine(line: Token[]): GivesDecl {
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[gives");
+    if (tag.text !== "gives") this.fail(tag, "expected [[gives");
+    const entries: GivesEntry[] = [];
+    if (r.peek()?.kind === "tagclose") {
+      this.fail(tag, "[[gives]] names at least one declaration, e.g. [[gives uart, send]]");
+    }
+    for (;;) {
+      const nameTok = r.expect("ident", "expected a declaration name in [[gives ...]]");
+      this.checkName(nameTok, "a [[gives]] name");
+      entries.push({ name: nameTok.text, line: nameTok.line, col: nameTok.col });
+      if (r.peek()?.kind === "comma") {
+        r.next();
+        continue;
+      }
+      break;
+    }
+    r.expect("tagclose", "expected ']]' to close [[gives");
+    r.endOfLine();
+    return { entries, line: tag.line, col: tag.col };
+  }
+
+  /**
+   * A file is a program (it has `[[start]]`) or a module (declarations only:
+   * `[[device]]`, `[[window]]`, `[[buffer]]`, `[[region]]`).
+   */
+  parseUnit(): UnitAst {
+    this.parseHeaderLines();
+    const first = this.lines[this.i];
+    if (!first) {
+      if (this.imports.length === 0 && this.gives === null) {
+        this.fail(undefined, "a program starts with [[start]]");
+      }
+      // A module with only header lines: it declares nothing and gives nothing.
+      return {
+        kind: "module",
+        file: this.file,
+        imports: this.imports,
+        gives: this.gives,
+        devices: [],
+        windows: [],
+        buffers: [],
+        regions: [],
+      };
     }
 
-    // Device blocks, windows and buffers are declared before the regions: the
-    // binding clause and the frozen register map, the window's element width,
-    // the buffer's static geometry.
+    const tag = first[0]!;
+    const isStart =
+      tag.kind === "start" || (tag.kind === "tagopen" && tag.text === "start");
+    if (isStart) {
+      if (this.gives !== null) {
+        this.fail(
+          { line: this.gives.line, col: this.gives.col },
+          "a program cannot be imported, so [[gives]] belongs only to a module",
+        );
+      }
+      return this.parseProgram();
+    }
+
+    const word = tag.kind === "tagopen" ? tag.text : "";
+    if (word === "device" || word === "window" || word === "buffer" || word === "region") {
+      return this.parseModuleRest();
+    }
+    if (word === "gives") {
+      this.fail(tag, "[[gives]] must come before the first declaration");
+    }
+    if (word === "takes") {
+      this.fail(tag, "[[takes]] must come before the first declaration");
+    }
+    if (word === "effects") {
+      this.fail(tag, "[[effects]] belongs to a program graph — a module is declarations only");
+    }
+    this.fail(
+      tag,
+      "a file is a program (starts with [[start]]) or a module (declarations only) — a program starts with [[start]]",
+    );
+  }
+
+  /** Declarations shared by a program and a module: devices, windows, buffers. */
+  parseDeclBlocks(): { devices: DeviceDef[]; windows: WindowDef[]; buffers: BufferDef[] } {
     const devices: DeviceDef[] = [];
     const windows: WindowDef[] = [];
     const buffers: BufferDef[] = [];
@@ -484,7 +663,10 @@ class Parser {
       }
       break;
     }
+    return { devices, windows, buffers };
+  }
 
+  parseRegionBlocks(): RegionDef[] {
     const regions: RegionDef[] = [];
     for (;;) {
       const line = this.lines[this.i];
@@ -494,6 +676,64 @@ class Parser {
       }
       regions.push(this.parseRegion());
     }
+    return regions;
+  }
+
+  /** A module: the same declarations as a program, and nothing else. */
+  parseModuleRest(): ModuleAst {
+    const { devices, windows, buffers } = this.parseDeclBlocks();
+    const regions = this.parseRegionBlocks();
+    if (this.i < this.lines.length) {
+      const tag = this.lines[this.i]![0]!;
+      const word = tag.kind === "tagopen" ? tag.text : "";
+      if (tag.kind === "start" || word === "start") {
+        this.fail(tag, "a module has no [[start]] — a program is [[start]] … [[end]]; a module is declarations only");
+      }
+      if (word === "gives") this.fail(tag, "[[gives]] must come before the first declaration");
+      if (word === "takes") this.fail(tag, "[[takes]] must come before the first declaration");
+      if (word === "effects") this.fail(tag, "[[effects]] belongs to a program graph — a module is declarations only");
+      if (word === "register") this.fail(tag, "[[register]] must appear inside a [[device ...]] block");
+      this.fail(tag, "a module is declarations only — [[device]], [[window]], [[buffer]] and [[region]]");
+    }
+    return {
+      kind: "module",
+      file: this.file,
+      imports: this.imports,
+      gives: this.gives,
+      devices,
+      windows,
+      buffers,
+      regions,
+    };
+  }
+
+  parseProgram(): Program {
+    const first = this.lines[this.i]!;
+    const startTag = first[0]!;
+    let ports: Port[] = [];
+    if (first.length === 1 && startTag.kind === "start") {
+      // `[[start]]`: no entry ports, the loader's handle is ignored.
+    } else if (startTag.kind === "tagopen" && startTag.text === "start") {
+      ports = this.parseStartLine(first);
+    } else {
+      this.fail(startTag, "a program starts with [[start]]");
+    }
+    this.i += 1;
+
+    let effects = new Set<string>(["io"]);
+    let hasEffectsDecl = false;
+    const row = this.lines[this.i];
+    if (row && row[0]!.kind === "tagopen" && row[0]!.text === "effects") {
+      effects = this.parseEffectsRow(row);
+      hasEffectsDecl = true;
+      this.i += 1;
+    }
+
+    // Device blocks, windows and buffers are declared before the regions: the
+    // binding clause and the frozen register map, the window's element width,
+    // the buffer's static geometry.
+    const { devices, windows, buffers } = this.parseDeclBlocks();
+    const regions = this.parseRegionBlocks();
 
     const { stmts, exit } = this.parseBody(null);
     if (this.i < this.lines.length) {
@@ -506,7 +746,23 @@ class Parser {
       );
     }
 
-    return { effects, hasEffectsDecl, ports, devices, windows, buffers, regions, body: stmts, exit };
+    return {
+      kind: "program",
+      file: this.file,
+      startLine: startTag.line,
+      startCol: startTag.col,
+      imports: this.imports,
+      gives: null,
+      effects,
+      hasEffectsDecl,
+      ports,
+      devices,
+      windows,
+      buffers,
+      regions,
+      body: stmts,
+      exit,
+    };
   }
 
   /**
@@ -954,7 +1210,11 @@ class Parser {
                 ? `[[${word}]] must be declared before the regions`
                 : word === "register"
                   ? "[[register]] must appear inside a [[device ...]] block"
-                  : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
+                  : word === "takes"
+                    ? "[[takes]] must come before [[start]]"
+                    : word === "gives"
+                      ? "a program cannot be imported, so [[gives]] belongs only to a module"
+                      : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
         );
       }
 
@@ -1077,6 +1337,35 @@ class Parser {
       };
     }
 
+    // A region that comes from an imported module is not in this file's
+    // prescan, so the parser recognises it by name: `x >> send >> done` (and
+    // `x >> send` with no result named, which the checker rejects). An
+    // operation, `fork`, `reenter` and `write` are handled above, so they can
+    // never be shadowed here.
+    if (this.externalRegions.has(opTok.text)) {
+      const targetToks: Token[] = [];
+      if (r.peek()?.kind === "gtgt") {
+        r.next();
+        targetToks.push(r.expect("ident", "expected a value name for the region result"));
+        while (r.peek()?.kind === "comma") {
+          r.next();
+          targetToks.push(r.expect("ident", "expected a value name after ','"));
+        }
+      } else if (r.peek() !== undefined) {
+        this.fail(r.peek(), `expected '>>' after region '${opTok.text}' to name its result`);
+      }
+      for (const tok of targetToks) this.checkName(tok, "a value");
+      r.endOfLine();
+      return {
+        kind: "call",
+        operands,
+        region: opTok.text,
+        targets: targetToks.map((t) => t.text),
+        line: line[0]!.line,
+        col: line[0]!.col,
+      };
+    }
+
     // `value >> name`: a bind, the form an arm uses to bind a port.
     if (r.peek() === undefined) {
       if (this.regionResults.has(opTok.text)) {
@@ -1183,6 +1472,21 @@ class Parser {
   }
 }
 
-export function parse(tokens: Token[], file: string): Program {
-  return new Parser(splitLines(tokens), file).parseProgram();
+/** The header only: import lines, the gives list, and whether [[start]] follows. */
+export function parseHeader(tokens: Token[], file: string): FileHeader {
+  const p = new Parser(splitLines(tokens), file);
+  p.parseHeaderLines();
+  const next = p.lines[p.i]?.[0];
+  const startsProgram =
+    !!next && (next.kind === "start" || (next.kind === "tagopen" && next.text === "start"));
+  return { imports: p.imports, gives: p.gives, startsProgram };
+}
+
+/**
+ * Parse one file. `externalRegions` are the region names imported from other
+ * modules: the parser treats `x >> name >> y` as a call for those, because the
+ * prescan of this file cannot see them.
+ */
+export function parseUnit(tokens: Token[], file: string, externalRegions: Set<string> = new Set()): UnitAst {
+  return new Parser(splitLines(tokens), file, externalRegions).parseUnit();
 }

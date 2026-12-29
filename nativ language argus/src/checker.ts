@@ -15,6 +15,19 @@
 //     input can exhaust the stack through calls;
 //   * every path that reaches the end of a region binds its result ports.
 //
+// Stage 4 (modules, variant 1) adds:
+//   * a file is a program or a module; the program's namespace is one space
+//     over every file (devices, windows and buffers share it; regions have
+//     their own), and a name is only visible in a file that declares it or
+//     imports a module that gives it out;
+//   * a name declared twice across files is an error at the import line (or at
+//     the local declaration made after the import), with a note at the first;
+//   * a module region's device handle is the program's entry port: a device
+//     touched anywhere in the program must be bound at [[start]], and that is
+//     reported at [[start]] with a note at the region;
+//   * a module loaded from a `.argusm` is not re-checked: its annotations come
+//     from the object, its interface decides what callers see.
+//
 // All errors are collected so a single run reports everything it can.
 
 import { CompileError, type Diag } from "./diagnostics";
@@ -31,6 +44,7 @@ import type {
   BufferDef,
   DeviceDef,
   ForkStmt,
+  GivesEntry,
   NodeStmt,
   Operand,
   Port,
@@ -44,6 +58,7 @@ import type {
   WindowDef,
   WriteStmt,
 } from "./parser";
+import type { Project, ProjectUnit } from "./modules";
 
 const INTEGRAL: Type[] = [...INT_TYPES];
 
@@ -66,11 +81,15 @@ export interface RegionCheck {
 
 /**
  * Where the address of a register access comes from: the stage A `at` clause
- * named in source, or the handle of an entry port (stage B).
+ * named in source, the handle of an entry port (stage B), or — for a region in
+ * a module — the entry port the *program* binds that device to (stage 4). A
+ * `device` base is resolved against the program's entry once the whole project
+ * is known.
  */
 export type RegBase =
   | { kind: "address"; addr: bigint }
-  | { kind: "handle"; port: string };
+  | { kind: "handle"; port: string }
+  | { kind: "device"; device: string };
 
 /** A checked register access: which device and register, and its base. */
 export interface RegTarget {
@@ -100,6 +119,8 @@ export interface MemAccess {
 }
 
 export interface CheckResult {
+  /** The merged program: the root graph over every unit's declarations. */
+  program: Program;
   regions: Map<string, RegionCheck>;
   /** Every device register access, with where its base address comes from. */
   regBases: Map<RegOperand, RegTarget>;
@@ -131,73 +152,244 @@ function fallsThrough(stmts: Stmt[]): boolean {
   return true;
 }
 
-export function check(prog: Program, file: string): CheckResult {
+type DeclKind = "device" | "window" | "buffer" | "region";
+
+interface DeclRef {
+  name: string;
+  kind: DeclKind;
+  line: number;
+  col: number;
+  unit: ProjectUnit;
+}
+
+function declsOf(unit: ProjectUnit): DeclRef[] {
+  const a = unit.ast;
+  return [
+    ...a.devices.map((d) => ({ name: d.name, kind: "device" as const, line: d.line, col: d.col, unit })),
+    ...a.windows.map((w) => ({ name: w.name, kind: "window" as const, line: w.line, col: w.col, unit })),
+    ...a.buffers.map((b) => ({ name: b.name, kind: "buffer" as const, line: b.line, col: b.col, unit })),
+    ...a.regions.map((r) => ({ name: r.name, kind: "region" as const, line: r.line, col: r.col, unit })),
+  ];
+}
+
+function collectCallsInto(stmts: Stmt[], from: string, into: { from: string; to: string; line: number; col: number }[]): void {
+  for (const s of stmts) {
+    if (s.kind === "call") into.push({ from, to: s.region, line: s.line, col: s.col });
+    if (s.kind === "fork") for (const a of s.arms) collectCallsInto(a.body, from, into);
+  }
+}
+
+export function checkProject(project: Project): CheckResult {
+  const { root, units, mode } = project;
+  const rootAst = root.ast;
+  const rootIsProgram = rootAst.kind === "program";
+
   const diags: Diag[] = [];
+  let curFile = root.display;
   const err = (line: number, col: number, message: string) => {
-    diags.push({ line, col, message });
+    diags.push({ file: curFile, line, col, message });
   };
+  const note = (file: string, line: number, col: number, message: string) => {
+    diags.push({ file, line, col, severity: "note", message });
+  };
+  const errAt = (file: string, line: number, col: number, message: string) => {
+    diags.push({ file, line, col, message });
+  };
+
+  // --- declarations and [[gives]], per file ---------------------------------
+  const declsByUnit = new Map<ProjectUnit, DeclRef[]>();
+  for (const u of units) declsByUnit.set(u, declsOf(u));
+
+  const givesByUnit = new Map<ProjectUnit, GivesEntry[]>();
+  for (const unit of units) {
+    curFile = unit.display;
+    const out: GivesEntry[] = [];
+    const g = unit.gives;
+    if (g) {
+      const seen = new Set<string>();
+      const decls = declsByUnit.get(unit)!;
+      for (const e of g.entries) {
+        if (seen.has(e.name)) {
+          err(e.line, e.col, `'${e.name}' appears twice in [[gives]]`);
+          continue;
+        }
+        seen.add(e.name);
+        if (!decls.some((d) => d.name === e.name)) {
+          err(
+            e.line,
+            e.col,
+            `'${e.name}' is not a declaration of this file — [[gives]] names a [[device]], [[region]], [[window]] or [[buffer]] declared here`,
+          );
+          continue;
+        }
+        out.push(e);
+      }
+    }
+    givesByUnit.set(unit, out);
+  }
+
+  // --- one namespace for the program, and the conflicts ---------------------
+  // Devices, windows and buffers share one table; regions have their own. A
+  // module's declarations enter the program when the import that loads it is
+  // read; the program's own declarations enter after its imports (they stand
+  // after them in the file), so a local declaration that collides with an
+  // imported name is reported at the local declaration.
+  const claimed = new Map<string, DeclRef>();
+  const claimedRegions = new Map<string, DeclRef>();
+  const skipped = new Set<string>(); // `${unit.display}\0${name}`: a declaration dropped by a conflict
+  const conflictReported = new Set<string>();
+  const unitKey = (unit: ProjectUnit, name: string) => `${unit.display}\0${name}`;
+
+  const visit = (unit: ProjectUnit, loader: { file: string; line: number; col: number; unit: ProjectUnit } | null): void => {
+    const own = declsByUnit.get(unit)!;
+    const ownByName = new Map<string, DeclRef>();
+    for (const d of own) if (!ownByName.has(d.name)) ownByName.set(d.name, d);
+    const imported = new Map<string, DeclRef>();
+
+    for (const imp of unit.imports) {
+      const target = imp.unit;
+      visit(target, { file: unit.display, line: imp.decl.pathLine, col: imp.decl.pathCol, unit });
+      for (const g of givesByUnit.get(target) ?? []) {
+        const decl = declsByUnit.get(target)!.find((d) => d.name === g.name)!;
+        const mine = ownByName.get(g.name);
+        if (mine) {
+          errAt(
+            unit.display,
+            mine.line,
+            mine.col,
+            `${mine.kind} '${g.name}' is already declared in ${target.display}`,
+          );
+          note(target.display, decl.line, decl.col, `${decl.kind} '${g.name}' declared here`);
+          skipped.add(unitKey(unit, g.name));
+          continue;
+        }
+        const prev = imported.get(g.name);
+        if (prev) {
+          if (!conflictReported.has(unitKey(unit, g.name))) {
+            errAt(
+              unit.display,
+              imp.decl.pathLine,
+              imp.decl.pathCol,
+              `${decl.kind} '${g.name}' is already declared in ${prev.unit.display}`,
+            );
+            note(prev.unit.display, prev.line, prev.col, `${decl.kind} '${g.name}' declared here`);
+          }
+          continue;
+        }
+        imported.set(g.name, decl);
+      }
+    }
+
+    for (const d of own) {
+      if (skipped.has(unitKey(unit, d.name))) continue; // already reported at the gives check above
+      const table = d.kind === "region" ? claimedRegions : claimed;
+      const prev = table.get(d.name);
+      if (prev) {
+        if (prev.unit === d.unit) continue; // duplicate inside one file: reported by the tables below
+        if (loader) {
+          errAt(
+            loader.file,
+            loader.line,
+            loader.col,
+            `${d.kind} '${d.name}' is already declared in ${prev.unit.display}`,
+          );
+          note(prev.unit.display, prev.line, prev.col, `${d.kind} '${d.name}' declared here`);
+          conflictReported.add(unitKey(loader.unit, d.name));
+        } else {
+          errAt(
+            d.unit.display,
+            d.line,
+            d.col,
+            `${d.kind} '${d.name}' is already declared in ${prev.unit.display}`,
+          );
+          note(prev.unit.display, prev.line, prev.col, `${d.kind} '${d.name}' declared here`);
+        }
+        skipped.add(unitKey(d.unit, d.name));
+        continue;
+      }
+      table.set(d.name, d);
+    }
+  };
+  visit(root, null);
+
+  /** What a file can name: its own declarations plus what its imports give. */
+  const visibleByUnit = new Map<ProjectUnit, Set<string>>();
+  for (const unit of units) {
+    const s = new Set<string>();
+    for (const d of declsByUnit.get(unit)!) s.add(d.name);
+    for (const imp of unit.imports) {
+      for (const g of givesByUnit.get(imp.unit) ?? []) s.add(g.name);
+    }
+    visibleByUnit.set(unit, s);
+  }
 
   // --- device table: binding clause + register map -------------------------
   // The register map's meaning (offset, width, mode) never depends on the
   // address clause. Geometry is checked against `span`; the address is used
   // only when generating an access, never to decide what a register is.
   const devices = new Map<string, DeviceDef>();
+  const deviceOwner = new Map<string, ProjectUnit>();
   const registerMaps = new Map<string, Map<string, RegisterDef>>();
   const widthBytes = (w: RegWidth): bigint => BigInt(Number(w.slice(1)) / 8);
 
-  for (const dev of prog.devices) {
-    if (devices.has(dev.name)) {
-      err(dev.line, dev.col, `duplicate device '${dev.name}'`);
-      continue;
-    }
-    devices.set(dev.name, dev);
-    const map = new Map<string, RegisterDef>();
-    registerMaps.set(dev.name, map);
-
-    if (dev.span === 0n) {
-      err(dev.line, dev.col, `device '${dev.name}' has span 0 — a device spans at least one byte`);
-    }
-    if (dev.address !== null && dev.address + dev.span > MAX_U64) {
-      err(dev.line, dev.col, `device '${dev.name}': address + span exceeds u64`);
-    }
-
-    for (const reg of dev.registers) {
-      if (map.has(reg.name)) {
-        err(reg.line, reg.col, `duplicate register '${reg.name}' in device '${dev.name}'`);
+  for (const unit of units) {
+    curFile = unit.display;
+    for (const dev of unit.ast.devices) {
+      if (skipped.has(unitKey(unit, dev.name))) continue;
+      if (devices.has(dev.name)) {
+        if (deviceOwner.get(dev.name) === unit) err(dev.line, dev.col, `duplicate device '${dev.name}'`);
         continue;
       }
-      map.set(reg.name, reg);
-      const bytes = widthBytes(reg.width);
-      if (reg.offset % bytes !== 0n) {
-        err(
-          reg.line,
-          reg.col,
-          `register '${dev.name}.${reg.name}' offset ${reg.offset} is not aligned to its width ${reg.width} (offset must be a multiple of ${bytes})`,
-        );
-      }
-      if (reg.offset + bytes > dev.span) {
-        err(
-          reg.line,
-          reg.col,
-          `register '${dev.name}.${reg.name}' (offset ${reg.offset}, ${reg.width}) ends at ${reg.offset + bytes}, beyond device '${dev.name}' span ${dev.span}`,
-        );
-      }
-    }
+      devices.set(dev.name, dev);
+      deviceOwner.set(dev.name, unit);
+      const map = new Map<string, RegisterDef>();
+      registerMaps.set(dev.name, map);
 
-    // Registers may not overlap: each byte of the span belongs to at most one.
-    for (let i = 0; i < dev.registers.length; i += 1) {
-      const a = dev.registers[i]!;
-      const aEnd = a.offset + widthBytes(a.width);
-      for (let j = i + 1; j < dev.registers.length; j += 1) {
-        const b = dev.registers[j]!;
-        if (a.name === b.name) continue;
-        const bEnd = b.offset + widthBytes(b.width);
-        if (a.offset < bEnd && b.offset < aEnd) {
+      if (dev.span === 0n) {
+        err(dev.line, dev.col, `device '${dev.name}' has span 0 — a device spans at least one byte`);
+      }
+      if (dev.address !== null && dev.address + dev.span > MAX_U64) {
+        err(dev.line, dev.col, `device '${dev.name}': address + span exceeds u64`);
+      }
+
+      for (const reg of dev.registers) {
+        if (map.has(reg.name)) {
+          err(reg.line, reg.col, `duplicate register '${reg.name}' in device '${dev.name}'`);
+          continue;
+        }
+        map.set(reg.name, reg);
+        const bytes = widthBytes(reg.width);
+        if (reg.offset % bytes !== 0n) {
           err(
-            b.line,
-            b.col,
-            `register '${dev.name}.${b.name}' (offset ${b.offset}, ${b.width}) overlaps register '${dev.name}.${a.name}' (offset ${a.offset}, ${a.width})`,
+            reg.line,
+            reg.col,
+            `register '${dev.name}.${reg.name}' offset ${reg.offset} is not aligned to its width ${reg.width} (offset must be a multiple of ${bytes})`,
           );
+        }
+        if (reg.offset + bytes > dev.span) {
+          err(
+            reg.line,
+            reg.col,
+            `register '${dev.name}.${reg.name}' (offset ${reg.offset}, ${reg.width}) ends at ${reg.offset + bytes}, beyond device '${dev.name}' span ${dev.span}`,
+          );
+        }
+      }
+
+      // Registers may not overlap: each byte of the span belongs to at most one.
+      for (let i = 0; i < dev.registers.length; i += 1) {
+        const a = dev.registers[i]!;
+        const aEnd = a.offset + widthBytes(a.width);
+        for (let j = i + 1; j < dev.registers.length; j += 1) {
+          const b = dev.registers[j]!;
+          if (a.name === b.name) continue;
+          const bEnd = b.offset + widthBytes(b.width);
+          if (a.offset < bEnd && b.offset < aEnd) {
+            err(
+              b.line,
+              b.col,
+              `register '${dev.name}.${b.name}' (offset ${b.offset}, ${b.width}) overlaps register '${dev.name}.${a.name}' (offset ${a.offset}, ${a.width})`,
+            );
+          }
         }
       }
     }
@@ -206,45 +398,58 @@ export function check(prog: Program, file: string): CheckResult {
   // --- windows and buffers (stage C, variant 1) ----------------------------
   // A window's length comes from the loader (rsi), so it is never a static
   // number; a buffer's length is COUNT*WIDTH, known here. A device, a window
-  // and a buffer share one namespace, so a name says which one is meant.
+  // and a buffer share one namespace, so a name says which one is meant — now
+  // across the whole program.
   const windows = new Map<string, WindowDef>();
+  const windowOwner = new Map<string, ProjectUnit>();
   const buffers = new Map<string, BufferDef>();
+  const bufferOwner = new Map<string, ProjectUnit>();
 
-  for (const w of prog.windows) {
-    if (windows.size >= 1) {
-      err(
-        w.line,
-        w.col,
-        "more than one [[window]] — the loader passes one base in rdi and one length in rsi, so a program has at most one window",
-      );
-      continue;
+  for (const unit of units) {
+    curFile = unit.display;
+    for (const w of unit.ast.windows) {
+      if (skipped.has(unitKey(unit, w.name))) continue;
+      if (windows.size >= 1) {
+        err(
+          w.line,
+          w.col,
+          "more than one [[window]] — the loader passes one base in rdi and one length in rsi, so a program has at most one window",
+        );
+        continue;
+      }
+      if (devices.has(w.name) || buffers.has(w.name)) {
+        err(w.line, w.col, `duplicate name '${w.name}' — a device, a window and a buffer share one namespace`);
+        continue;
+      }
+      windows.set(w.name, w);
+      windowOwner.set(w.name, unit);
     }
-    if (devices.has(w.name) || buffers.has(w.name)) {
-      err(w.line, w.col, `duplicate name '${w.name}' — a device, a window and a buffer share one namespace`);
-      continue;
-    }
-    windows.set(w.name, w);
   }
 
-  for (const b of prog.buffers) {
-    if (devices.has(b.name) || windows.has(b.name) || buffers.has(b.name)) {
-      err(b.line, b.col, `duplicate name '${b.name}' — a device, a window and a buffer share one namespace`);
-      continue;
+  for (const unit of units) {
+    curFile = unit.display;
+    for (const b of unit.ast.buffers) {
+      if (skipped.has(unitKey(unit, b.name))) continue;
+      if (devices.has(b.name) || windows.has(b.name) || buffers.has(b.name)) {
+        err(b.line, b.col, `duplicate name '${b.name}' — a device, a window and a buffer share one namespace`);
+        continue;
+      }
+      if (b.count === 0n) {
+        err(b.line, b.col, `buffer '${b.name}' has COUNT 0 — a buffer holds at least one element`);
+        continue;
+      }
+      const bytes = b.count * widthBytes(b.width);
+      if (bytes > MAX_BUFFER_BYTES) {
+        err(
+          b.line,
+          b.col,
+          `buffer '${b.name}' is ${bytes} bytes — a buffer is at most ${MAX_BUFFER_BYTES} bytes in this stage`,
+        );
+        continue;
+      }
+      buffers.set(b.name, b);
+      bufferOwner.set(b.name, unit);
     }
-    if (b.count === 0n) {
-      err(b.line, b.col, `buffer '${b.name}' has COUNT 0 — a buffer holds at least one element`);
-      continue;
-    }
-    const bytes = b.count * widthBytes(b.width);
-    if (bytes > MAX_BUFFER_BYTES) {
-      err(
-        b.line,
-        b.col,
-        `buffer '${b.name}' is ${bytes} bytes — a buffer is at most ${MAX_BUFFER_BYTES} bytes in this stage`,
-      );
-      continue;
-    }
-    buffers.set(b.name, b);
   }
 
   // --- entry ports: the device handle or the window the loader passes -------
@@ -253,86 +458,141 @@ export function check(prog: Program, file: string): CheckResult {
   // that converts to it, so a program that has no port of the type cannot name
   // a register of that device at all. A `[[window]]` is bound the same way:
   // the port names the window, and the loader passes its base in rdi and its
-  // length in rsi.
+  // length in rsi. With modules, the port type must be a name the program's
+  // file can see — its own declaration or one a module gives it.
   const entryPorts = new Map<string, Port>();
   let windowPort: Port | null = null;
-  prog.ports.forEach((p, idx) => {
-    if (idx > 0) {
-      err(
-        p.line,
-        p.col,
-        `the entry has ${prog.ports.length} ports — the loader passes one device handle in rdi, so at most one entry port is supported`,
-      );
-      return;
-    }
-    const name = deviceNameOf(p.type as DeviceType);
-    if (windows.has(name)) {
-      windowPort = p;
-      return;
-    }
-    if (!devices.has(name)) {
-      const names = [...devices.keys(), ...windows.keys()];
-      err(
-        p.line,
-        p.col,
-        `entry port '${p.name}' has type '${name}' — an entry port takes a device type declared with [[device]]` +
-          (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)") +
-          ", or a window declared with [[window]]",
-      );
-      return;
-    }
-    entryPorts.set(p.name, p);
-  });
+  const rootVisible = visibleByUnit.get(root)!;
+  curFile = root.display;
+
+  if (rootIsProgram) {
+    rootAst.ports.forEach((p, idx) => {
+      if (idx > 0) {
+        err(
+          p.line,
+          p.col,
+          `the entry has ${rootAst.ports.length} ports — the loader passes one device handle in rdi, so at most one entry port is supported`,
+        );
+        return;
+      }
+      const name = deviceNameOf(p.type as DeviceType);
+      if (!rootVisible.has(name)) {
+        const decl = claimed.get(name);
+        if (decl && decl.unit !== root) {
+          if (root.imports.some((i) => i.unit === decl.unit)) {
+            err(
+              p.line,
+              p.col,
+              `entry port '${p.name}' has type '${name}' — '${name}' is not given out by '${decl.unit.display}'`,
+            );
+            note(decl.unit.display, decl.line, decl.col, `${decl.kind} '${name}' declared here, but not in [[gives]]`);
+          } else {
+            const names = [...devices.keys(), ...windows.keys()].filter((n) => rootVisible.has(n));
+            err(
+              p.line,
+              p.col,
+              `entry port '${p.name}' has type '${name}' — an entry port takes a device type declared with [[device]]` +
+                (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)") +
+                ", or a window declared with [[window]]",
+            );
+            note(decl.unit.display, decl.line, decl.col, `${decl.kind} '${name}' declared here`);
+          }
+        } else {
+          const names = [...devices.keys(), ...windows.keys()].filter((n) => rootVisible.has(n));
+          err(
+            p.line,
+            p.col,
+            `entry port '${p.name}' has type '${name}' — an entry port takes a device type declared with [[device]]` +
+              (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)") +
+              ", or a window declared with [[window]]",
+          );
+        }
+        return;
+      }
+      if (windows.has(name)) {
+        windowPort = p;
+        return;
+      }
+      if (!devices.has(name)) {
+        const names = [...devices.keys(), ...windows.keys()].filter((n) => rootVisible.has(n));
+        err(
+          p.line,
+          p.col,
+          `entry port '${p.name}' has type '${name}' — an entry port takes a device type declared with [[device]]` +
+            (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)") +
+            ", or a window declared with [[window]]",
+        );
+        return;
+      }
+      entryPorts.set(p.name, p);
+    });
+  }
 
   // A window the loader never binds has no base and no length, and the source
-  // has no other way to reach one: that is an error at the declaration.
-  for (const w of windows.values()) {
-    if (windowPort === null || deviceNameOf(windowPort.type as DeviceType) !== w.name) {
-      err(
-        w.line,
-        w.col,
-        `window '${w.name}' is never bound to the loader — declare [[start (h : ${w.name})]] so the base arrives in rdi and the length in rsi`,
-      );
+  // has no other way to reach one. A window declared by the program is
+  // reported at the declaration, as before; a window a module declares is
+  // reported at the program's [[start]], because that is where the binding is
+  // missing, with a note at the window's declaration.
+  if (rootIsProgram) {
+    for (const [name, w] of windows) {
+      const owner = windowOwner.get(name)!;
+      if (windowPort === null || deviceNameOf(windowPort.type as DeviceType) !== w.name) {
+        const msg = `window '${w.name}' is never bound to the loader — declare [[start (h : ${w.name})]] so the base arrives in rdi and the length in rsi`;
+        if (owner === root) {
+          curFile = owner.display;
+          err(w.line, w.col, msg);
+        } else {
+          errAt(root.display, rootAst.startLine, rootAst.startCol, msg);
+          note(owner.display, w.line, w.col, `window '${w.name}' declared here`);
+        }
+      }
     }
   }
 
   // --- region table --------------------------------------------------------
   const regions = new Map<string, RegionCheck>();
-  for (const def of prog.regions) {
-    if (regions.has(def.name)) {
-      err(def.line, def.col, `duplicate region '${def.name}'`);
-      continue;
-    }
-    const seen = new Set<string>();
-    for (const p of [...def.params, ...def.results]) {
-      if (seen.has(p.name)) {
-        err(p.line, p.col, `duplicate port name '${p.name}' in region '${def.name}'`);
+  const regionOwner = new Map<string, ProjectUnit>();
+  for (const unit of units) {
+    curFile = unit.display;
+    for (const def of unit.ast.regions) {
+      if (skipped.has(unitKey(unit, def.name))) continue;
+      if (regions.has(def.name)) {
+        if (regionOwner.get(def.name) === unit) err(def.line, def.col, `duplicate region '${def.name}'`);
+        continue;
       }
-      seen.add(p.name);
+      const seen = new Set<string>();
+      for (const p of [...def.params, ...def.results]) {
+        if (seen.has(p.name)) {
+          err(p.line, p.col, `duplicate port name '${p.name}' in region '${def.name}'`);
+        }
+        seen.add(p.name);
+      }
+      if (def.results.length !== 1) {
+        err(
+          def.line,
+          def.col,
+          def.results.length === 0
+            ? `region '${def.name}' declares no result port — a region returns exactly one result in this seed`
+            : `region '${def.name}' declares ${def.results.length} result ports — a region returns exactly one in this seed`,
+        );
+      }
+      const returns = unit.prechecked
+        ? (unit.prechecked.regionReturns.get(def.name) ?? fallsThrough(def.body))
+        : fallsThrough(def.body);
+      regions.set(def.name, { def, returns });
+      regionOwner.set(def.name, unit);
     }
-    if (def.results.length !== 1) {
-      err(
-        def.line,
-        def.col,
-        def.results.length === 0
-          ? `region '${def.name}' declares no result port — a region returns exactly one result in this seed`
-          : `region '${def.name}' declares ${def.results.length} result ports — a region returns exactly one in this seed`,
-      );
-    }
-    regions.set(def.name, { def, returns: fallsThrough(def.body) });
   }
 
   // --- recursion: region calls must be acyclic -----------------------------
   type Edge = { from: string; to: string; line: number; col: number };
   const edges: Edge[] = [];
-  const collectCalls = (stmts: Stmt[], from: string) => {
-    for (const s of stmts) {
-      if (s.kind === "call") edges.push({ from, to: s.region, line: s.line, col: s.col });
-      if (s.kind === "fork") for (const a of s.arms) collectCalls(a.body, from);
+  for (const unit of units) {
+    for (const def of unit.ast.regions) {
+      if (regions.get(def.name)?.def === def) collectCallsInto(def.body, def.name, edges);
     }
-  };
-  for (const def of prog.regions) collectCalls(def.body, def.name);
-  collectCalls(prog.body, "<graph>");
+  }
+  if (rootIsProgram) collectCallsInto(rootAst.body, "<graph>", edges);
 
   const adjacency = new Map<string, Edge[]>();
   for (const e of edges) {
@@ -342,7 +602,7 @@ export function check(prog: Program, file: string): CheckResult {
   }
   const state = new Map<string, "visiting" | "done">();
   const stack: string[] = [];
-  const visit = (node: string): void => {
+  const visitRegion = (node: string): void => {
     state.set(node, "visiting");
     stack.push(node);
     for (const e of adjacency.get(node) ?? []) {
@@ -350,24 +610,37 @@ export function check(prog: Program, file: string): CheckResult {
       if (s === "visiting") {
         const at = stack.indexOf(e.to);
         const cycle = [...stack.slice(at >= 0 ? at : 0), e.to].join(" -> ");
+        const owner = regionOwner.get(e.from);
+        curFile = owner ? owner.display : root.display;
         err(e.line, e.col, `call to '${e.to}' closes a recursion cycle (${cycle}) — region calls must not recurse; use reenter for loops`);
         continue;
       }
-      if (s === undefined) visit(e.to);
+      if (s === undefined) visitRegion(e.to);
     }
     stack.pop();
     state.set(node, "done");
   };
   for (const name of regions.keys()) {
-    if (state.get(name) === undefined) visit(name);
+    if (state.get(name) === undefined) visitRegion(name);
   }
 
   // --- bodies --------------------------------------------------------------
+  // The annotations a module object carries are what its body was checked
+  // with: the importer does not re-check it, it generates code from these.
   const operandTypes = new Map<Operand, Type>();
+  const regBases = new Map<RegOperand, RegTarget>();
+  const memAccesses = new Map<NodeStmt | WriteStmt, MemAccess>();
+  for (const unit of units) {
+    if (!unit.prechecked) continue;
+    for (const [k, v] of unit.prechecked.operandTypes) operandTypes.set(k, v);
+    for (const [k, v] of unit.prechecked.regBases) regBases.set(k, v);
+    for (const [k, v] of unit.prechecked.memAccesses) memAccesses.set(k, v);
+  }
   const regLookups = new Map<RegOperand, RegisterDef | null>();
-  const regBases = new Map<RegOperand, RegBase>();
 
-  /** The entry port that carries a handle of device `name`, if the graph has one. */
+  let currentUnit: ProjectUnit = root;
+
+  /** The entry port that carries a handle of device `name`, if the program has one. */
   const handleFor = (name: string): Port | undefined => {
     for (const p of entryPorts.values()) {
       if (deviceNameOf(p.type as DeviceType) === name) return p;
@@ -376,21 +649,69 @@ export function check(prog: Program, file: string): CheckResult {
   };
 
   /**
+   * A name that exists somewhere in the program but is not visible in the
+   * current file: a module declares it and this file imports that module (so
+   * it was left out of [[gives]]), or no import reaches it at all. Returns
+   * true when it reported the name.
+   */
+  const reportNotVisible = (name: string, kindWord: string, at: { line: number; col: number }): boolean => {
+    const decl = claimed.get(name) ?? claimedRegions.get(name);
+    if (!decl || decl.unit === currentUnit) return false;
+    if (currentUnit.imports.some((i) => i.unit === decl.unit)) {
+      err(at.line, at.col, `'${name}' is not given out by '${decl.unit.display}' — add it to that module's [[gives]]`);
+      note(decl.unit.display, decl.line, decl.col, `${decl.kind} '${name}' declared here, but not in [[gives]]`);
+    } else {
+      err(at.line, at.col, `unknown ${kindWord} '${name}' — '${name}' is declared in '${decl.unit.display}', which this file does not import`);
+      note(decl.unit.display, decl.line, decl.col, `${decl.kind} '${name}' declared here`);
+    }
+    return true;
+  };
+
+  /**
    * Resolve `x.register`, reporting unknown device/register at its location.
    * `x` is either an entry port (its type names the device) or a device name.
    * The base address is decided here too: a port prefix uses that handle, a
    * device prefix uses its `at` clause when it has one, and otherwise the only
-   * handle of that device type the graph has.
+   * handle of that device type the program has. A region in a module whose
+   * device the program does not bind records a `device` base: the whole
+   * project decides it, and an unbound device is reported at the [[start]].
    */
   const regOf = (o: RegOperand): RegisterDef | null => {
     if (regLookups.has(o)) return regLookups.get(o)!;
     let found: RegisterDef | null = null;
+    const unit = currentUnit;
+    const vis = visibleByUnit.get(unit)!;
     const port = entryPorts.get(o.device);
     const devName = port ? deviceNameOf(port.type as DeviceType) : o.device;
+
+    if (!port && !vis.has(devName)) {
+      const decl = claimed.get(devName);
+      if (decl && decl.unit !== unit) {
+        if (unit.imports.some((i) => i.unit === decl.unit)) {
+          err(o.line, o.col, `'${o.device}' is not given out by '${decl.unit.display}' — add it to that module's [[gives]]`);
+          note(decl.unit.display, decl.line, decl.col, `device '${o.device}' declared here, but not in [[gives]]`);
+        } else {
+          err(o.line, o.col, `unknown device '${o.device}' — '${o.device}' is declared in '${decl.unit.display}', which this file does not import`);
+          note(decl.unit.display, decl.line, decl.col, `device '${o.device}' declared here`);
+        }
+      } else {
+        const names = [...devices.keys()].filter((n) => vis.has(n));
+        err(
+          o.line,
+          o.col,
+          names.length > 0
+            ? `unknown device '${o.device}' — declared devices: ${names.join(", ")}`
+            : `unknown device '${o.device}' — no device is declared`,
+        );
+      }
+      regLookups.set(o, null);
+      return null;
+    }
+
     const dev = devices.get(devName);
     if (!dev) {
       if (!port) {
-        const names = [...devices.keys()];
+        const names = [...devices.keys()].filter((n) => vis.has(n));
         err(
           o.line,
           o.col,
@@ -413,19 +734,23 @@ export function check(prog: Program, file: string): CheckResult {
       } else {
         found = reg;
         // Where the base comes from: the port the source named, else the `at`
-        // clause, else the handle of that device type — and if the graph has
-        // none, the register cannot be named at all.
+        // clause, else the handle of that device type — and if the program has
+        // none, the register cannot be named at all. In the program's own
+        // regions that is an error here; in a module's region it is decided
+        // once the whole project is known, and reported at the [[start]].
         const handle = port ?? (dev.address === null ? handleFor(devName) : undefined);
         if (handle) {
           regBases.set(o, { base: { kind: "handle", port: handle.name }, device: devName, reg });
         } else if (dev.address !== null) {
           regBases.set(o, { base: { kind: "address", addr: dev.address }, device: devName, reg });
-        } else {
+        } else if (rootIsProgram && unit === root) {
           err(
             o.line,
             o.col,
             `cannot name register '${o.device}.${o.register}': device '${devName}' has no 'at' address and the graph has no entry port of type '${devName}' — the handle comes from the loader as [[start (h : ${devName})]]`,
           );
+        } else {
+          regBases.set(o, { base: { kind: "device", device: devName }, device: devName, reg });
         }
       }
     }
@@ -455,12 +780,15 @@ export function check(prog: Program, file: string): CheckResult {
       t = reg ? reg.width : "unknown";
     } else {
       const bound = env.get(o.name);
+      const vis = visibleByUnit.get(currentUnit)!;
       if (bound === undefined) {
-        if (windows.has(o.name)) {
+        if (vis.has(o.name) && windows.has(o.name)) {
           // A window is not a value: it is reached by index, at an access.
           err(o.line, o.col, `a window is not a value — access it as '${o.name}, <index>'`);
-        } else if (buffers.has(o.name)) {
+          t = "unknown";
+        } else if (vis.has(o.name) && buffers.has(o.name)) {
           err(o.line, o.col, `a buffer is not a value — access it as '${o.name}, <index>'`);
+          t = "unknown";
         } else if (entryPorts.has(o.name)) {
           // A handle is not a value: it can only be the prefix of a register.
           err(
@@ -468,6 +796,7 @@ export function check(prog: Program, file: string): CheckResult {
             o.col,
             `'${o.name}' is a device handle, not a value — access its registers as '${o.name}.<register>'`,
           );
+          t = "unknown";
         } else if (windowPort !== null && windowPort.name === o.name) {
           const w = windows.get(deviceNameOf(windowPort.type as DeviceType));
           err(
@@ -475,10 +804,16 @@ export function check(prog: Program, file: string): CheckResult {
             o.col,
             `'${o.name}' carries the handle of window '${w ? w.name : o.name}', not a value — access the window as '${w ? w.name : o.name}, <index>'`,
           );
+          t = "unknown";
+        } else if (!vis.has(o.name)) {
+          if (!reportNotVisible(o.name, "name", o)) {
+            err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
+          }
+          t = "unknown";
         } else {
           err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
+          t = "unknown";
         }
-        t = "unknown";
       } else {
         t = bound;
       }
@@ -488,7 +823,8 @@ export function check(prog: Program, file: string): CheckResult {
   };
 
   const bind = (name: string, ty: Type, at: { line: number; col: number }, env: Map<string, Type>) => {
-    if (windows.has(name) || buffers.has(name)) {
+    const vis = visibleByUnit.get(currentUnit)!;
+    if (vis.has(name) && (windows.has(name) || buffers.has(name))) {
       err(
         at.line,
         at.col,
@@ -508,10 +844,10 @@ export function check(prog: Program, file: string): CheckResult {
   // same three on a buffer. The window's length is the loader's (rsi); the
   // buffer's is COUNT*WIDTH, so a constant index is checked here. The index is
   // a u64 and the value is exactly the element width — no implicit conversion.
-  const memAccesses = new Map<NodeStmt | WriteStmt, MemAccess>();
-
   const memTargetOf = (o: Operand): MemTarget | null => {
     if (o.kind !== "ref") return null;
+    const vis = visibleByUnit.get(currentUnit)!;
+    if (!vis.has(o.name)) return null;
     const w = windows.get(o.name);
     if (w) return { kind: "window", name: w.name, width: w.width, readOnly: w.readOnly, bytes: null };
     const b = buffers.get(o.name);
@@ -531,6 +867,7 @@ export function check(prog: Program, file: string): CheckResult {
     const t = memTargetOf(o);
     if (t) return t;
     if (o.kind === "ref") {
+      if (reportNotVisible(o.name, "name", o)) return null;
       if (
         devices.has(o.name) ||
         entryPorts.has(o.name) ||
@@ -595,16 +932,21 @@ export function check(prog: Program, file: string): CheckResult {
     env: Map<string, Type>,
     at: { line: number; col: number },
     what: string,
+    noteAt: { file: string; line: number; col: number; message: string } | null = null,
   ) => {
+    const complain = (line: number, col: number, message: string) => {
+      err(line, col, message);
+      if (noteAt) note(noteAt.file, noteAt.line, noteAt.col, noteAt.message);
+    };
     if (operands.length !== ports.length) {
-      err(at.line, at.col, `${what} takes ${ports.length} argument(s), got ${operands.length}`);
+      complain(at.line, at.col, `${what} takes ${ports.length} argument(s), got ${operands.length}`);
       return;
     }
     for (let i = 0; i < ports.length; i += 1) {
       const o = operands[i]!;
       const got = resolve(o, env);
       if (got !== "unknown" && got !== ports[i]!.type) {
-        err(o.line, o.col, `${what} parameter '${ports[i]!.name}' is ${ports[i]!.type}, got ${got}`);
+        complain(o.line, o.col, `${what} parameter '${ports[i]!.name}' is ${ports[i]!.type}, got ${got}`);
       }
     }
   };
@@ -912,15 +1254,25 @@ export function check(prog: Program, file: string): CheckResult {
 
         case "call": {
           const info = regions.get(s.region);
-          if (!info) {
-            err(s.line, s.col, `unknown region '${s.region}'`);
+          const vis = visibleByUnit.get(currentUnit)!;
+          const owner = regionOwner.get(s.region);
+          const visible = !!info && (owner === currentUnit || vis.has(s.region));
+          if (!info || !visible) {
+            if (!reportNotVisible(s.region, "region", s)) {
+              err(s.line, s.col, `unknown region '${s.region}'`);
+            }
             break;
           }
-          checkArgs(s.operands, info.def.params, env, s, `region '${s.region}'`);
+          const importedNote =
+            owner && owner !== currentUnit
+              ? { file: owner.display, line: info.def.line, col: info.def.col, message: `region '${s.region}' declared here` }
+              : null;
+          checkArgs(s.operands, info.def.params, env, s, `region '${s.region}'`, importedNote);
           const caller = ctx.regionName === null ? "the graph" : `region '${ctx.regionName}'`;
           for (const e of info.def.effects) {
             if (!ctx.effects.has(e)) {
               err(s.line, s.col, `region '${s.region}' requires effect '${e}', which ${caller} does not declare`);
+              if (importedNote) note(importedNote.file, importedNote.line, importedNote.col, importedNote.message);
             }
           }
           if (!info.returns) {
@@ -928,6 +1280,7 @@ export function check(prog: Program, file: string): CheckResult {
           }
           if (s.targets.length !== info.def.results.length) {
             err(s.line, s.col, `region '${s.region}' returns ${info.def.results.length} result(s), but ${s.targets.length} name(s) were given`);
+            if (importedNote) note(importedNote.file, importedNote.line, importedNote.col, importedNote.message);
           } else {
             s.targets.forEach((t, k) => bind(t, info.def.results[k]!.type, s, env));
           }
@@ -993,70 +1346,184 @@ export function check(prog: Program, file: string): CheckResult {
     return true;
   };
 
-  // --- regions -------------------------------------------------------------
-  for (const info of regions.values()) {
-    const env = new Map<string, Type>();
-    for (const p of info.def.params) {
-      env.set(p.name, p.type);
+  // --- regions and the graph body ------------------------------------------
+  // The root file first (its regions, then its graph), then every module in
+  // import order: the order diagnostics come out in is the file order.
+  for (const unit of units) {
+    currentUnit = unit;
+    curFile = unit.display;
+    if (!unit.prechecked) {
+      for (const def of unit.ast.regions) {
+        const info = regions.get(def.name);
+        if (!info || info.def !== def) continue;
+        const env = new Map<string, Type>();
+        for (const p of def.params) {
+          env.set(p.name, p.type);
+        }
+        const ctx: Ctx = {
+          regionName: def.name,
+          effects: def.effects,
+        };
+        const falls = checkBody(def.body, env, ctx);
+        if (!falls) {
+          // No path reaches the end of the region, so the result port is never
+          // produced. That is a diagnostic at the region, not a code generator
+          // surprise: there is no value to return and nothing to fall through to.
+          for (const rp of def.results) {
+            if (!env.has(rp.name)) {
+              err(
+                def.line,
+                def.col,
+                `region '${def.name}' never returns (every path reenters), so its result port '${rp.name}' is never bound`,
+              );
+            }
+          }
+        } else {
+          for (const rp of def.results) {
+            const t = env.get(rp.name);
+            if (t === undefined) {
+              err(
+                def.line,
+                def.col,
+                `region '${def.name}' does not bind its result port '${rp.name}' on the path that reaches the end`,
+              );
+            } else if (t !== rp.type) {
+              err(
+                def.line,
+                def.col,
+                `result port '${rp.name}' is ${rp.type}, but the region binds it as ${t}`,
+              );
+            }
+          }
+        }
+      }
     }
-    const ctx: Ctx = {
-      regionName: info.def.name,
-      effects: info.def.effects,
+
+    if (unit === root && rootIsProgram) {
+      const graphEnv = new Map<string, Type>();
+      const graphCtx: Ctx = { regionName: null, effects: rootAst.effects };
+      const graphFalls = checkBody(rootAst.body, graphEnv, graphCtx);
+      if (!graphFalls) {
+        err(rootAst.exit.line, rootAst.exit.col, "the graph body never reaches !exit — every path reenters");
+      }
+
+      const exitType = resolve(rootAst.exit.operand, graphEnv);
+      if (exitType !== "unknown" && exitType !== "status" && !isIntegral(exitType)) {
+        err(
+          rootAst.exit.line,
+          rootAst.exit.col,
+          `!exit expects a status value (a 'status', or a u8 or u64 exit code), got ${exitType}`,
+        );
+      }
+      if (!rootAst.effects.has("io")) {
+        err(rootAst.exit.line, rootAst.exit.col, "!exit requires the 'io' effect, which the graph does not declare");
+      }
+    }
+  }
+
+  // --- the entry binds every device a module region touches -----------------
+  // Rule 8 of the module surface: a device whose registers are touched
+  // anywhere in the program — including inside a module's region — must be
+  // bound at the program's entry. A module's region is checked with the whole
+  // program in hand, so the binding is decided here, once.
+  if (mode === "program" && rootIsProgram) {
+    const reported = new Set<string>();
+    const walk = (stmts: Stmt[], def: RegionDef, unit: ProjectUnit): void => {
+      for (const s of stmts) {
+        const ops: Operand[] = [];
+        if (s.kind === "node" || s.kind === "call" || s.kind === "reenter" || s.kind === "write") {
+          ops.push(...s.operands);
+        } else if (s.kind === "bind") {
+          ops.push(s.operand);
+        } else if (s.kind === "fork") {
+          ops.push(s.operand);
+          for (const a of s.arms) walk(a.body, def, unit);
+        }
+        for (const o of ops) {
+          if (o.kind !== "reg") continue;
+          const rt = regBases.get(o);
+          if (!rt) continue;
+          if (unit === root && !unit.prechecked) continue; // the program's own regions were decided at the use
+          const handle = handleFor(rt.device);
+          if (handle) {
+            if (rt.base.kind !== "handle") rt.base = { kind: "handle", port: handle.name };
+            continue;
+          }
+          if (rt.base.kind === "address") continue;
+          const d = devices.get(rt.device);
+          if (d && d.address !== null) {
+            rt.base = { kind: "address", addr: d.address };
+            continue;
+          }
+          const key = `${unit.display}\0${def.name}\0${rt.device}`;
+          if (reported.has(key)) continue;
+          reported.add(key);
+          const where = unit === root ? "" : ` in ${unit.display}`;
+          errAt(
+            root.display,
+            rootAst.startLine,
+            rootAst.startCol,
+            `region '${def.name}'${where} accesses device '${rt.device}', but the entry does not bind it — declare [[start (h : ${rt.device})]]`,
+          );
+          note(unit.display, def.line, def.col, `region '${def.name}' declared here`);
+        }
+      }
     };
-    const falls = checkBody(info.def.body, env, ctx);
-    if (!falls) {
-      // No path reaches the end of the region, so the result port is never
-      // produced. That is a diagnostic at the region, not a code generator
-      // surprise: there is no value to return and nothing to fall through to.
-      for (const rp of info.def.results) {
-        if (!env.has(rp.name)) {
-          err(
-            info.def.line,
-            info.def.col,
-            `region '${info.def.name}' never returns (every path reenters), so its result port '${rp.name}' is never bound`,
-          );
-        }
-      }
-    } else {
-      for (const rp of info.def.results) {
-        const t = env.get(rp.name);
-        if (t === undefined) {
-          err(
-            info.def.line,
-            info.def.col,
-            `region '${info.def.name}' does not bind its result port '${rp.name}' on the path that reaches the end`,
-          );
-        } else if (t !== rp.type) {
-          err(
-            info.def.line,
-            info.def.col,
-            `result port '${rp.name}' is ${rp.type}, but the region binds it as ${t}`,
-          );
-        }
+    for (const unit of units) {
+      for (const def of unit.ast.regions) {
+        if (regions.get(def.name)?.def !== def) continue;
+        walk(def.body, def, unit);
       }
     }
   }
 
-  // --- graph body ----------------------------------------------------------
-  const graphEnv = new Map<string, Type>();
-  const graphCtx: Ctx = { regionName: null, effects: prog.effects };
-  const graphFalls = checkBody(prog.body, graphEnv, graphCtx);
-  if (!graphFalls) {
-    err(prog.exit.line, prog.exit.col, "the graph body never reaches !exit — every path reenters");
+  if (diags.length > 0) {
+    // The order is fixed: the root file first, then the imported files in the
+    // order their import line first appears, then the line, then the column.
+    // A note stays with the error it belongs to.
+    const fileRank = (f: string): number => {
+      const i = units.findIndex((u) => u.display === f);
+      return i < 0 ? units.length : i;
+    };
+    const blocks: Diag[][] = [];
+    for (const d of diags) {
+      if ((d.severity ?? "error") === "note" && blocks.length > 0) {
+        blocks[blocks.length - 1]!.push(d);
+      } else {
+        blocks.push([d]);
+      }
+    }
+    blocks.sort((a, b) => {
+      const fa = a[0]!.file ?? root.display;
+      const fb = b[0]!.file ?? root.display;
+      const ra = fileRank(fa);
+      const rb = fileRank(fb);
+      if (ra !== rb) return ra - rb;
+      if (a[0]!.line !== b[0]!.line) return a[0]!.line - b[0]!.line;
+      return a[0]!.col - b[0]!.col;
+    });
+    throw new CompileError(root.display, blocks.flat());
   }
 
-  const exitType = resolve(prog.exit.operand, graphEnv);
-  if (exitType !== "unknown" && exitType !== "status" && !isIntegral(exitType)) {
-    err(
-      prog.exit.line,
-      prog.exit.col,
-      `!exit expects a status value (a 'status', or a u8 or u64 exit code), got ${exitType}`,
-    );
-  }
-  if (!prog.effects.has("io")) {
-    err(prog.exit.line, prog.exit.col, "!exit requires the 'io' effect, which the graph does not declare");
-  }
+  const program: Program = {
+    kind: "program",
+    file: root.display,
+    startLine: rootIsProgram ? rootAst.startLine : 1,
+    startCol: rootIsProgram ? rootAst.startCol : 1,
+    imports: [],
+    gives: null,
+    effects: rootIsProgram ? rootAst.effects : new Set<string>(["io"]),
+    hasEffectsDecl: rootIsProgram ? rootAst.hasEffectsDecl : false,
+    ports: rootIsProgram ? rootAst.ports : [],
+    devices: [...devices.values()],
+    windows: [...windows.values()],
+    buffers: [...buffers.values()],
+    regions: [...regions.values()].map((r) => r.def),
+    body: rootIsProgram ? rootAst.body : [],
+    exit: rootIsProgram
+      ? rootAst.exit
+      : { operand: { kind: "literal", value: 0n, type: "u8", line: 1, col: 1 }, line: 1, col: 1 },
+  };
 
-  if (diags.length > 0) throw new CompileError(file, diags);
-  return { regions, regBases, operandTypes, memAccesses, windowPort };
+  return { program, regions, regBases, operandTypes, memAccesses, windowPort };
 }

@@ -1,0 +1,16 @@
+// main.argus — programul care folosește driverul din uart.argus.
+[[takes "uart.argus"]]
+[[start (uart : uart)]]
+[[effects io, device]]
+
+0:u64 >> wait_ready >> device_up
+device_up >> fork >> transmit, give_up
+[[transmit]]
+  65:u8 >> send >> sent
+  0:u8 >> code
+[[end]]
+[[give_up]]
+  1:u8 >> code
+[[end]]
+code >> !exit
+[[end]]

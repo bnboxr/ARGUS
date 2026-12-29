@@ -4,13 +4,23 @@
 //   "linux" — an x86-64 ELF executable (default).
 //   "raw"   — a flat freestanding image: entry at offset 0, no ELF header, no
 //             syscalls, no libc; the program returns its result in rax.
+//
+// Stage 4 (modules): the root file's `[[takes "path"]]` lines are resolved
+// through the host's resolver; every module is checked once and its regions
+// are placed in the same image. `compileModule` checks a module on its own and
+// returns the `.argusm` object (interface + checked body + source hash).
 
-import { check } from "./checker";
+import { checkProject } from "./checker";
 import { generateX86_64, type Profile } from "./codegen";
 import { buildElf64 } from "./elf";
 import { CompileError, LocatedError } from "./diagnostics";
-import { lex } from "./lexer";
-import { parse } from "./parser";
+import { loadProject, sourceHashOf, type ModuleResolver } from "./modules";
+import { serializeModule } from "./module-file";
+
+export interface CompileOptions {
+  /** Where `[[takes "path"]]` finds its files. Absent: an import cannot be resolved. */
+  resolve?: ModuleResolver;
+}
 
 export interface CompileResult {
   /** ELF executable bytes for the linux profile; null for raw. */
@@ -21,10 +31,21 @@ export interface CompileResult {
   profile: Profile;
 }
 
-export function compile(source: string, file: string, profile: Profile = "linux"): CompileResult {
-  const tokens = lex(source, file);
-  const program = parse(tokens, file);
-  const checked = check(program, file);
+export interface ModuleCompileResult {
+  /** The `.argusm` object: interface, checked body and source hash. */
+  object: string;
+  sourceHash: string;
+}
+
+export function compile(
+  source: string,
+  file: string,
+  profile: Profile = "linux",
+  opts: CompileOptions = {},
+): CompileResult {
+  const project = loadProject(source, file, opts.resolve, "program");
+  const checked = checkProject(project);
+  const program = checked.program;
 
   let code: Uint8Array;
   try {
@@ -48,6 +69,28 @@ export function compile(source: string, file: string, profile: Profile = "linux"
     return { elf: null, image: code, code, profile };
   }
   return { elf: buildElf64(code), image: null, code, profile };
+}
+
+/**
+ * Compile one module on its own: check its declarations and bodies, then
+ * write the interface, the checked body and the hash of its source into the
+ * module object. A program that imports this module checks against the
+ * interface and never re-reads or re-checks this source.
+ */
+export function compileModule(source: string, file: string, opts: CompileOptions = {}): ModuleCompileResult {
+  const project = loadProject(source, file, opts.resolve, "module");
+  const checked = checkProject(project);
+  const ast = project.root.ast;
+  if (ast.kind !== "module") {
+    throw new CompileError(file, [
+      { line: 1, col: 1, message: `internal: '${file}' was loaded as a module but is a program` },
+    ]);
+  }
+  const sourceHash = sourceHashOf(source);
+  return {
+    object: serializeModule({ display: project.root.display, ast }, checked, sourceHash),
+    sourceHash,
+  };
 }
 
 export function hexdump(bytes: Uint8Array, base = 0, perLine = 16): string {
