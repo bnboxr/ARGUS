@@ -59,6 +59,7 @@ export const OPERATIONS = [
   "trunc!",
   "status",
   "read",
+  "length",
 ] as const;
 
 /** Operations that name their target type in the source: `x >> zext u16 >> y`. */
@@ -80,6 +81,9 @@ const RESERVED = new Set<string>([
   "end",
   "device",
   "register",
+  "window",
+  "buffer",
+  "memory",
   "write",
   ...OPERATIONS,
   ...INT_TYPES,
@@ -213,6 +217,37 @@ export interface DeviceDef {
   col: number;
 }
 
+/**
+ * A memory window (stage C, variant 1): `[[window win : u8]]` or
+ * `[[window win : u8, read]]`. Its base arrives in rdi and its length in rsi
+ * from the loader — the length is never a value in the source, so no static
+ * check can stand in for the run-time check. `WIDTH` is the element width.
+ */
+export interface WindowDef {
+  name: string;
+  width: RegWidth;
+  readOnly: boolean;
+  line: number;
+  col: number;
+}
+
+/**
+ * A buffer of the program: `[[buffer scratch : u8, 32:u64]]` — COUNT elements
+ * of WIDTH, static length COUNT*WIDTH bytes, zero before the program starts.
+ */
+export interface BufferDef {
+  name: string;
+  width: RegWidth;
+  count: bigint;
+  line: number;
+  col: number;
+}
+
+/** `u8`, `u16`, `u32` or `u64`: the element width of a window, a buffer or a register. */
+export function isRegWidth(s: string): s is RegWidth {
+  return s === "u8" || s === "u16" || s === "u32" || s === "u64";
+}
+
 export interface Port {
   name: string;
   type: Type;
@@ -243,6 +278,8 @@ export interface Program {
   /** Entry ports of the graph: `[[start (dev : uart)]]`. Empty for `[[start]]`. */
   ports: Port[];
   devices: DeviceDef[];
+  windows: WindowDef[];
+  buffers: BufferDef[];
   regions: RegionDef[];
   body: Stmt[];
   exit: ExitStmt;
@@ -420,16 +457,32 @@ class Parser {
       this.i += 1;
     }
 
-    // Device blocks are declared before the regions: the binding clause and
-    // the frozen register map.
+    // Device blocks, windows and buffers are declared before the regions: the
+    // binding clause and the frozen register map, the window's element width,
+    // the buffer's static geometry.
     const devices: DeviceDef[] = [];
+    const windows: WindowDef[] = [];
+    const buffers: BufferDef[] = [];
     for (;;) {
       const line = this.lines[this.i];
-      if (!line || line[0]!.kind !== "tagopen" || line[0]!.text !== "device") break;
-      if (devices.length >= MAX_DEVICES) {
-        this.fail(line[0], `more than ${MAX_DEVICES} devices — this is a compiler limit`);
+      if (!line || line[0]!.kind !== "tagopen") break;
+      const word = line[0]!.text;
+      if (word === "device") {
+        if (devices.length >= MAX_DEVICES) {
+          this.fail(line[0], `more than ${MAX_DEVICES} devices — this is a compiler limit`);
+        }
+        devices.push(this.parseDevice());
+        continue;
       }
-      devices.push(this.parseDevice());
+      if (word === "window") {
+        windows.push(this.parseWindow());
+        continue;
+      }
+      if (word === "buffer") {
+        buffers.push(this.parseBuffer());
+        continue;
+      }
+      break;
     }
 
     const regions: RegionDef[] = [];
@@ -453,7 +506,7 @@ class Parser {
       );
     }
 
-    return { effects, hasEffectsDecl, ports, devices, regions, body: stmts, exit };
+    return { effects, hasEffectsDecl, ports, devices, windows, buffers, regions, body: stmts, exit };
   }
 
   /**
@@ -630,6 +683,91 @@ class Parser {
     };
   }
 
+  /**
+   * `[[window NAME : WIDTH]]` (read+write) or `[[window NAME : WIDTH, read]]`
+   * (read-only). The length in bytes is the loader's, in rsi; the source only
+   * names the element width.
+   */
+  parseWindow(): WindowDef {
+    const line = this.lines[this.i]!;
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[window");
+    if (tag.text !== "window") this.fail(tag, "expected [[window");
+    const nameTok = r.expect("ident", "expected the window name after [[window");
+    this.checkName(nameTok, "a window");
+    r.expect("colon", `expected ':' after the window name '${nameTok.text}'`);
+    const widthTok = r.expect(
+      "ident",
+      `expected the element width (u8, u16, u32 or u64) after '${nameTok.text}:'`,
+    );
+    if (!isRegWidth(widthTok.text)) {
+      this.fail(widthTok, `window width must be one of u8, u16, u32, u64, got '${widthTok.text}'`);
+    }
+    let readOnly = false;
+    if (r.peek()?.kind === "comma") {
+      r.next();
+      const modeTok = r.expect("ident", "expected 'read' after ',' in [[window ...]]");
+      if (modeTok.text !== "read") {
+        this.fail(modeTok, `the only clause a window takes is ', read', found ', ${modeTok.text}'`);
+      }
+      readOnly = true;
+    }
+    r.expect("tagclose", "expected ']]' to close the window declaration");
+    r.endOfLine();
+    this.i += 1;
+    return {
+      name: nameTok.text,
+      width: widthTok.text,
+      readOnly,
+      line: nameTok.line,
+      col: nameTok.col,
+    };
+  }
+
+  /**
+   * `[[buffer NAME : WIDTH, COUNT:u64]]` — COUNT elements of WIDTH, static
+   * length COUNT*WIDTH bytes, zero before the program starts.
+   */
+  parseBuffer(): BufferDef {
+    const line = this.lines[this.i]!;
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[buffer");
+    if (tag.text !== "buffer") this.fail(tag, "expected [[buffer");
+    const nameTok = r.expect("ident", "expected the buffer name after [[buffer");
+    this.checkName(nameTok, "a buffer");
+    r.expect("colon", `expected ':' after the buffer name '${nameTok.text}'`);
+    const widthTok = r.expect(
+      "ident",
+      `expected the element width (u8, u16, u32 or u64) after '${nameTok.text}:'`,
+    );
+    if (!isRegWidth(widthTok.text)) {
+      this.fail(widthTok, `buffer width must be one of u8, u16, u32, u64, got '${widthTok.text}'`);
+    }
+    r.expect(
+      "comma",
+      `expected ',' and the element count after the width: [[buffer ${nameTok.text} : ${widthTok.text}, 32:u64]]`,
+    );
+    const countTok = r.expect("number", "expected the element count after ',' in [[buffer ...]]");
+    if (countTok.text.startsWith("-")) {
+      this.fail(countTok, `buffer count cannot be negative: got ${countTok.text}`);
+    }
+    r.expect("colon", "a buffer count needs a type annotation, e.g. 32:u64");
+    const countTy = r.expect("ident", "expected u64 after the buffer count ':'");
+    if (countTy.text !== "u64") {
+      this.fail(countTy, `a buffer count is u64, got '${countTy.text}'`);
+    }
+    r.expect("tagclose", "expected ']]' to close the buffer declaration");
+    r.endOfLine();
+    this.i += 1;
+    return {
+      name: nameTok.text,
+      width: widthTok.text,
+      count: BigInt(countTok.text),
+      line: nameTok.line,
+      col: nameTok.col,
+    };
+  }
+
   parseEffectsRow(line: Token[]): Set<string> {
     const r = new LineReader(line, this.file);
     const tag = r.expect("tagopen", "expected [[effects");
@@ -643,8 +781,12 @@ class Parser {
       names.push(nameTok);
       if (nameTok.text === "io") effects.add("io");
       else if (nameTok.text === "device") effects.add("device");
+      else if (nameTok.text === "memory") effects.add("memory");
       else if (nameTok.text !== "none") {
-        this.fail(nameTok, `unknown effect '${nameTok.text}' — the seed knows 'io', 'device' and 'none'`);
+        this.fail(
+          nameTok,
+          `unknown effect '${nameTok.text}' — the seed knows 'io', 'device', 'memory' and 'none'`,
+        );
       }
       if (r.peek()?.kind === "comma") {
         r.next();
@@ -738,8 +880,9 @@ class Parser {
     const first = r.expect("sigil", "expected an effect annotation like '!none' after the result ports");
     if (first.text === "!io") effects.add("io");
     else if (first.text === "!device") effects.add("device");
+    else if (first.text === "!memory") effects.add("memory");
     else if (first.text !== "!none") {
-      this.fail(first, `unknown effect '${first.text}' — a region declares '!none', '!io' or '!device'`);
+      this.fail(first, `unknown effect '${first.text}' — a region declares '!none', '!io', '!device' or '!memory'`);
     }
     let count = 1;
     while (r.peek()?.kind === "comma") {
@@ -747,10 +890,11 @@ class Parser {
       const s = r.expect("sigil", "expected an effect after ','");
       if (s.text === "!io") effects.add("io");
       else if (s.text === "!device") effects.add("device");
+      else if (s.text === "!memory") effects.add("memory");
       else if (s.text === "!none") {
         this.fail(s, "'!none' cannot be combined with other effects");
       } else {
-        this.fail(s, `unknown effect '${s.text}' — a region declares '!none', '!io' or '!device'`);
+        this.fail(s, `unknown effect '${s.text}' — a region declares '!none', '!io', '!device' or '!memory'`);
       }
       count += 1;
     }
@@ -806,9 +950,11 @@ class Parser {
             ? `[[${word}]] must be declared before the graph body`
             : word === "device"
               ? "[[device]] must be declared before the regions"
-              : word === "register"
-                ? "[[register]] must appear inside a [[device ...]] block"
-                : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
+              : word === "window" || word === "buffer"
+                ? `[[${word}]] must be declared before the regions`
+                : word === "register"
+                  ? "[[register]] must appear inside a [[device ...]] block"
+                  : `unexpected [[${word}]] — an arm tag must follow a fork on the line above`,
         );
       }
 

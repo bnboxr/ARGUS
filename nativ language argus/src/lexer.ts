@@ -34,7 +34,7 @@ export interface Token {
 }
 
 const MAX_U64 = 18446744073709551615n;
-const SIGILS = new Set(["!exit", "!none", "!io", "!device"]);
+const SIGILS = new Set(["!exit", "!none", "!io", "!device", "!memory"]);
 
 function isDigit(c: string): boolean {
   return c >= "0" && c <= "9";
@@ -195,7 +195,7 @@ export function lex(src: string, file: string): Token[] {
       continue;
     }
 
-    // Sigils: '!exit', '!none', '!io', '!device'.
+    // Sigils: '!exit', '!none', '!io', '!device', '!memory'.
     if (c === "!") {
       const atLine = line;
       const atCol = col;
@@ -203,7 +203,7 @@ export function lex(src: string, file: string): Token[] {
       while (j < src.length && isIdentPart(src[j]!)) j += 1;
       const word = src.slice(i, j);
       if (!SIGILS.has(word)) {
-        fail(`unknown sigil '${word}' — the seed knows !exit, !none, !io and !device`, atLine, atCol);
+        fail(`unknown sigil '${word}' — the seed knows !exit, !none, !io, !device and !memory`, atLine, atCol);
       }
       push("sigil", word, atLine, atCol);
       advance(word.length);

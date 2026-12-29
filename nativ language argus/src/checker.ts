@@ -28,6 +28,7 @@ import {
   type DeviceType,
 } from "./types";
 import type {
+  BufferDef,
   DeviceDef,
   ForkStmt,
   NodeStmt,
@@ -40,6 +41,8 @@ import type {
   RegisterDef,
   Stmt,
   Type,
+  WindowDef,
+  WriteStmt,
 } from "./parser";
 
 const INTEGRAL: Type[] = [...INT_TYPES];
@@ -47,6 +50,13 @@ const INTEGRAL: Type[] = [...INT_TYPES];
 function isIntegral(t: Type): boolean {
   return INTEGRAL.includes(t);
 }
+
+/**
+ * The largest buffer a program may declare, in bytes. A buffer lives in the
+ * entry frame (zeroed by the prologue, lifetime = the whole call), so its size
+ * is bounded here rather than by the loader's stack.
+ */
+export const MAX_BUFFER_BYTES = 65536n;
 
 export interface RegionCheck {
   def: RegionDef;
@@ -69,6 +79,26 @@ export interface RegTarget {
   reg: RegisterDef;
 }
 
+/**
+ * What a memory access names (stage C, variant 1): a window whose length is the
+ * loader's, or a buffer whose length is COUNT*WIDTH.
+ */
+export interface MemTarget {
+  kind: "window" | "buffer";
+  name: string;
+  width: RegWidth;
+  readOnly: boolean;
+  /** Static byte length for a buffer; null for a window (length at run time). */
+  bytes: bigint | null;
+}
+
+/** A checked `read`, `write` or `length` on a window or a buffer. */
+export interface MemAccess {
+  target: MemTarget;
+  /** The index when it is a literal (checked statically for a buffer); null when computed. */
+  indexConst: bigint | null;
+}
+
 export interface CheckResult {
   regions: Map<string, RegionCheck>;
   /** Every device register access, with where its base address comes from. */
@@ -81,6 +111,10 @@ export interface CheckResult {
    * only the binding that reaches the use may decide the overflow test.
    */
   operandTypes: Map<Operand, Type>;
+  /** Every checked access to a window or a buffer, keyed by its statement. */
+  memAccesses: Map<NodeStmt | WriteStmt, MemAccess>;
+  /** The entry port that carries the window's base (rdi) and length (rsi). */
+  windowPort: Port | null;
 }
 
 interface Ctx {
@@ -169,12 +203,59 @@ export function check(prog: Program, file: string): CheckResult {
     }
   }
 
-  // --- entry ports: the device handle the loader passes in rdi -------------
+  // --- windows and buffers (stage C, variant 1) ----------------------------
+  // A window's length comes from the loader (rsi), so it is never a static
+  // number; a buffer's length is COUNT*WIDTH, known here. A device, a window
+  // and a buffer share one namespace, so a name says which one is meant.
+  const windows = new Map<string, WindowDef>();
+  const buffers = new Map<string, BufferDef>();
+
+  for (const w of prog.windows) {
+    if (windows.size >= 1) {
+      err(
+        w.line,
+        w.col,
+        "more than one [[window]] — the loader passes one base in rdi and one length in rsi, so a program has at most one window",
+      );
+      continue;
+    }
+    if (devices.has(w.name) || buffers.has(w.name)) {
+      err(w.line, w.col, `duplicate name '${w.name}' — a device, a window and a buffer share one namespace`);
+      continue;
+    }
+    windows.set(w.name, w);
+  }
+
+  for (const b of prog.buffers) {
+    if (devices.has(b.name) || windows.has(b.name) || buffers.has(b.name)) {
+      err(b.line, b.col, `duplicate name '${b.name}' — a device, a window and a buffer share one namespace`);
+      continue;
+    }
+    if (b.count === 0n) {
+      err(b.line, b.col, `buffer '${b.name}' has COUNT 0 — a buffer holds at least one element`);
+      continue;
+    }
+    const bytes = b.count * widthBytes(b.width);
+    if (bytes > MAX_BUFFER_BYTES) {
+      err(
+        b.line,
+        b.col,
+        `buffer '${b.name}' is ${bytes} bytes — a buffer is at most ${MAX_BUFFER_BYTES} bytes in this stage`,
+      );
+      continue;
+    }
+    buffers.set(b.name, b);
+  }
+
+  // --- entry ports: the device handle or the window the loader passes -------
   // A `[[device]]` block without `at` is a nominal type, and the only value of
   // that type is the entry port that carries the handle. There is no integer
   // that converts to it, so a program that has no port of the type cannot name
-  // a register of that device at all.
+  // a register of that device at all. A `[[window]]` is bound the same way:
+  // the port names the window, and the loader passes its base in rdi and its
+  // length in rsi.
   const entryPorts = new Map<string, Port>();
+  let windowPort: Port | null = null;
   prog.ports.forEach((p, idx) => {
     if (idx > 0) {
       err(
@@ -184,19 +265,36 @@ export function check(prog: Program, file: string): CheckResult {
       );
       return;
     }
-    const devName = deviceNameOf(p.type as DeviceType);
-    if (!devices.has(devName)) {
-      const names = [...devices.keys()];
+    const name = deviceNameOf(p.type as DeviceType);
+    if (windows.has(name)) {
+      windowPort = p;
+      return;
+    }
+    if (!devices.has(name)) {
+      const names = [...devices.keys(), ...windows.keys()];
       err(
         p.line,
         p.col,
-        `entry port '${p.name}' has type '${devName}' — an entry port takes a device type declared with [[device]]` +
-          (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)"),
+        `entry port '${p.name}' has type '${name}' — an entry port takes a device type declared with [[device]]` +
+          (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)") +
+          ", or a window declared with [[window]]",
       );
       return;
     }
     entryPorts.set(p.name, p);
   });
+
+  // A window the loader never binds has no base and no length, and the source
+  // has no other way to reach one: that is an error at the declaration.
+  for (const w of windows.values()) {
+    if (windowPort === null || deviceNameOf(windowPort.type as DeviceType) !== w.name) {
+      err(
+        w.line,
+        w.col,
+        `window '${w.name}' is never bound to the loader — declare [[start (h : ${w.name})]] so the base arrives in rdi and the length in rsi`,
+      );
+    }
+  }
 
   // --- region table --------------------------------------------------------
   const regions = new Map<string, RegionCheck>();
@@ -358,12 +456,24 @@ export function check(prog: Program, file: string): CheckResult {
     } else {
       const bound = env.get(o.name);
       if (bound === undefined) {
-        if (entryPorts.has(o.name)) {
+        if (windows.has(o.name)) {
+          // A window is not a value: it is reached by index, at an access.
+          err(o.line, o.col, `a window is not a value — access it as '${o.name}, <index>'`);
+        } else if (buffers.has(o.name)) {
+          err(o.line, o.col, `a buffer is not a value — access it as '${o.name}, <index>'`);
+        } else if (entryPorts.has(o.name)) {
           // A handle is not a value: it can only be the prefix of a register.
           err(
             o.line,
             o.col,
             `'${o.name}' is a device handle, not a value — access its registers as '${o.name}.<register>'`,
+          );
+        } else if (windowPort !== null && windowPort.name === o.name) {
+          const w = windows.get(deviceNameOf(windowPort.type as DeviceType));
+          err(
+            o.line,
+            o.col,
+            `'${o.name}' carries the handle of window '${w ? w.name : o.name}', not a value — access the window as '${w ? w.name : o.name}, <index>'`,
           );
         } else {
           err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
@@ -378,11 +488,105 @@ export function check(prog: Program, file: string): CheckResult {
   };
 
   const bind = (name: string, ty: Type, at: { line: number; col: number }, env: Map<string, Type>) => {
+    if (windows.has(name) || buffers.has(name)) {
+      err(
+        at.line,
+        at.col,
+        `'${name}' names a ${windows.has(name) ? "window" : "buffer"} and cannot name a value`,
+      );
+      return;
+    }
     if (env.has(name)) {
       err(at.line, at.col, `duplicate value name '${name}' in this region`);
       return;
     }
     env.set(name, ty);
+  };
+
+  // --- memory accesses (stage C, variant 1) --------------------------------
+  // `win, i >> read >> b`, `win, i, b >> write`, `win >> length >> n`, and the
+  // same three on a buffer. The window's length is the loader's (rsi); the
+  // buffer's is COUNT*WIDTH, so a constant index is checked here. The index is
+  // a u64 and the value is exactly the element width — no implicit conversion.
+  const memAccesses = new Map<NodeStmt | WriteStmt, MemAccess>();
+
+  const memTargetOf = (o: Operand): MemTarget | null => {
+    if (o.kind !== "ref") return null;
+    const w = windows.get(o.name);
+    if (w) return { kind: "window", name: w.name, width: w.width, readOnly: w.readOnly, bytes: null };
+    const b = buffers.get(o.name);
+    if (b) {
+      return {
+        kind: "buffer",
+        name: b.name,
+        width: b.width,
+        readOnly: false,
+        bytes: b.count * widthBytes(b.width),
+      };
+    }
+    return null;
+  };
+
+  const memTargetOrError = (o: Operand, what: string): MemTarget | null => {
+    const t = memTargetOf(o);
+    if (t) return t;
+    if (o.kind === "ref") {
+      if (
+        devices.has(o.name) ||
+        entryPorts.has(o.name) ||
+        (windowPort !== null && windowPort.name === o.name)
+      ) {
+        err(
+          o.line,
+          o.col,
+          `${what} takes a window or a buffer name, not a device — access a device through its registers, e.g. 'uart.status >> read >> seen'`,
+        );
+      } else {
+        err(
+          o.line,
+          o.col,
+          `${what} takes a window or a buffer name, and '${o.name}' is not one — declare [[window ${o.name} : …]] or [[buffer ${o.name} : …]]`,
+        );
+      }
+    } else if (o.kind === "reg") {
+      err(o.line, o.col, `${what} takes a window or a buffer name, not the register '${o.device}.${o.register}'`);
+    } else {
+      err(o.line, o.col, `${what} takes a window or a buffer name, got the literal ${o.value}:${o.type}`);
+    }
+    return null;
+  };
+
+  type IndexCheck = { ok: true; indexConst: bigint | null } | { ok: false };
+
+  const checkMemIndex = (o: Operand, target: MemTarget, env: Map<string, Type>): IndexCheck => {
+    const t = resolve(o, env);
+    if (t === "unknown") return { ok: false };
+    if (t !== "u64") {
+      err(o.line, o.col, `the index into ${target.kind} '${target.name}' is u64, got ${t}`);
+      return { ok: false };
+    }
+    if (o.kind === "literal") {
+      if (target.kind === "buffer") {
+        const b = buffers.get(target.name)!;
+        if (o.value >= b.count) {
+          err(
+            o.line,
+            o.col,
+            `index ${o.value} is out of range for buffer '${target.name}' — COUNT is ${b.count}, so a constant index must be less than ${b.count}`,
+          );
+          return { ok: false };
+        }
+      }
+      return { ok: true, indexConst: o.value };
+    }
+    return { ok: true, indexConst: null };
+  };
+
+  const requireMemory = (at: { line: number; col: number }, ctx: Ctx, what: string): void => {
+    if (!ctx.effects.has("memory")) {
+      const caller = ctx.regionName === null ? "the graph" : `region '${ctx.regionName}'`;
+      err(at.line, at.col, `${what} requires the 'memory' effect, which ${caller} does not declare`);
+    }
   };
 
   const checkArgs = (
@@ -561,6 +765,51 @@ export function check(prog: Program, file: string): CheckResult {
 
       switch (s.kind) {
         case "node": {
+          // `win, i >> read >> b`: a window or a buffer, an index, one element.
+          if (s.op === "read" && s.operands.length === 2) {
+            const target = memTargetOrError(s.operands[0]!, "read");
+            if (!target) {
+              bind(s.target, "unknown", s, env);
+              break;
+            }
+            requireMemory(s, ctx, `reading ${target.kind} '${target.name}'`);
+            const idx = checkMemIndex(s.operands[1]!, target, env);
+            if (idx.ok) memAccesses.set(s, { target, indexConst: idx.indexConst });
+            bind(s.target, target.width, s, env);
+            break;
+          }
+          // `win >> length >> n`: the length in bytes, u64 — the loader's for a
+          // window, COUNT*WIDTH for a buffer.
+          if (s.op === "length") {
+            if (s.operands.length !== 1) {
+              err(
+                s.line,
+                s.col,
+                `length takes a window or a buffer name, got ${s.operands.length} operand${s.operands.length === 1 ? "" : "s"}`,
+              );
+              bind(s.target, "unknown", s, env);
+              break;
+            }
+            const target = memTargetOrError(s.operands[0]!, "length");
+            if (!target) {
+              bind(s.target, "unknown", s, env);
+              break;
+            }
+            requireMemory(s, ctx, `'length' of ${target.kind} '${target.name}'`);
+            memAccesses.set(s, { target, indexConst: null });
+            bind(s.target, "u64", s, env);
+            break;
+          }
+          if (s.op === "read" && s.operands.length !== 1) {
+            err(
+              s.line,
+              s.col,
+              `read takes a device register ('uart.status >> read >> seen') or a window or a buffer and an index ('win, i >> read >> b'), got ${s.operands.length} operands`,
+            );
+            for (const o of s.operands) resolve(o, env, false);
+            bind(s.target, "unknown", s, env);
+            break;
+          }
           const isRead = s.op === "read";
           const ts = s.operands.map((o) => resolve(o, env, isRead));
           const first = s.operands.length === 1 ? s.operands[0] : undefined;
@@ -587,6 +836,32 @@ export function check(prog: Program, file: string): CheckResult {
         }
 
         case "write": {
+          // `win, i, b >> write`: a window or a buffer, an index, one element.
+          if (s.operands.length === 3) {
+            const target = memTargetOrError(s.operands[0]!, "write");
+            const value = s.operands[2]!;
+            if (!target) {
+              resolve(s.operands[1]!, env, false);
+              resolve(value, env, false);
+              break;
+            }
+            requireMemory(s, ctx, `writing ${target.kind} '${target.name}'`);
+            if (target.kind === "window" && target.readOnly) {
+              const o = s.operands[0]!;
+              err(o.line, o.col, `window '${target.name}' is read-only; it cannot be written`);
+            }
+            const idx = checkMemIndex(s.operands[1]!, target, env);
+            if (idx.ok) memAccesses.set(s, { target, indexConst: idx.indexConst });
+            const vt = resolve(value, env, false);
+            if (vt !== "unknown" && vt !== target.width) {
+              err(
+                value.line,
+                value.col,
+                `write to ${target.kind} '${target.name}' expects ${target.width}, got ${vt}`,
+              );
+            }
+            break;
+          }
           if (s.operands.length !== 2) {
             err(
               s.line,
@@ -783,5 +1058,5 @@ export function check(prog: Program, file: string): CheckResult {
   }
 
   if (diags.length > 0) throw new CompileError(file, diags);
-  return { regions, regBases, operandTypes };
+  return { regions, regBases, operandTypes, memAccesses, windowPort };
 }

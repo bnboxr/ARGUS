@@ -1,0 +1,23 @@
+[[start (w : win)]]
+[[effects io, memory]]
+
+// Fereastra: elemente u8; baza vine în rdi, lungimea în rsi, de la încărcător.
+[[window win : u8]]
+// Tamponul e al programului: 32 de elemente u8.
+[[buffer scratch : u8, 32:u64]]
+
+// Citește octetul 0 din fereastră și îl pune în tampon.
+win, 0:u64 >> read >> first
+scratch, 0:u64, first >> write
+
+// Scrie 66 la octetul 1 din fereastră.
+win, 1:u64, 66:u8 >> write
+
+// Lungimea vine de la încărcător. Citirea de la indexul `n` e chiar după
+// ultimul octet: în afara ferestrei -> 74.
+win >> length >> n
+win, n >> read >> past
+
+0:u8 >> code
+code >> !exit
+[[end]]

@@ -2,7 +2,7 @@
 //
 // Two bands, never mixed:
 //   * runtime errors: 64..127 (70 overflow, 71 division by zero, 72 shift,
-//     73 conversion). A trap is a distinct, reserved result.
+//     73 conversion, 74 memory bounds). A trap is a distinct, reserved result.
 //   * ordinary results: biased above 1000 (strictly > 1000), so a raw rax
 //     value can never be mistaken for a trap.
 //
@@ -26,6 +26,7 @@ export const TRAP = {
   DIVZERO: 71,
   SHIFT: 72,
   CONVERT: 73,
+  BOUNDS: 74,
 } as const;
 
 export const PASS_CODE = 1001;

@@ -25,7 +25,7 @@
 //             and `ret`s to the loader. Overflow returns 70 in rax after
 //             unwinding to the entry frame.
 
-import type { CheckResult, RegBase } from "./checker";
+import type { CheckResult, MemTarget, RegBase } from "./checker";
 import { LocatedError } from "./diagnostics";
 import type {
   Arm,
@@ -34,6 +34,7 @@ import type {
   Port,
   Program,
   RegOperand,
+  RegWidth,
   RegionDef,
   RegisterDef,
   Stmt,
@@ -48,6 +49,7 @@ const ERR_OVERFLOW = 70; // add!/sub!/mul!/div!/shl out of range for the type
 const ERR_DIVZERO = 71; // div! by zero
 const ERR_SHIFT = 72; // shift count >= the type's width
 const ERR_CONVERT = 73; // trunc! value does not fit the target type
+const ERR_BOUNDS = 74; // the access is outside [0, length) of a window or a buffer
 const EXIT_SYSCALL = 60;
 const INT64_MIN = -(1n << 63n);
 
@@ -61,6 +63,25 @@ export interface CodegenResult {
 
 function align16(n: number): number {
   return (n + 15) & ~15;
+}
+
+/** Bytes in one element of a window, a buffer or a register. */
+function memWidthBytes(w: RegWidth): number {
+  return Number(w.slice(1)) / 8;
+}
+
+/** log2 of the element width: the shift that turns an index into a byte offset. */
+function memShiftOf(w: RegWidth): number {
+  return w === "u8" ? 0 : w === "u16" ? 1 : w === "u32" ? 2 : 3;
+}
+
+/**
+ * The largest index for which `(i+1)*WIDTH` still fits in u64, i.e.
+ * `2^64/WIDTH - 2`. Beyond it `i*WIDTH` or `i*WIDTH + WIDTH` would wrap, so the
+ * access is refused with 70 (overflow), never with 74 and never performed.
+ */
+function maxIndexFor(w: RegWidth): bigint {
+  return (1n << BigInt(64 - memShiftOf(w))) - 2n;
 }
 
 class Emitter {
@@ -249,13 +270,30 @@ export function generateX86_64(
   // saved r15, and the raw epilogue's `pop r15` would hand the device handle
   // back to the loader instead of the loader's own r15.
   const ENTRY_FIRST_SLOT = 2;
-  const entrySlots = allocSlots(
-    [...prog.ports.map((p) => portSlotName(p.name)), ...collectNames(prog.body)],
-    ENTRY_FIRST_SLOT,
-  );
+  const entrySlots = new Map<string, number>();
+  let nextEntrySlot = ENTRY_FIRST_SLOT;
+  for (const p of prog.ports) {
+    const n = portSlotName(p.name);
+    if (!entrySlots.has(n)) entrySlots.set(n, nextEntrySlot++);
+  }
+  // The loader contract for a window (stage C): rdi is the base, rsi is the
+  // length. They land in entry slots 2 and 3 — the port's own slot, then the
+  // slot right after it — and every region reaches both through r15.
+  const windowLenSlot = checked.windowPort !== null ? nextEntrySlot++ : null;
+  // Buffers occupy a block of slots in the entry frame, zeroed by the prologue.
+  const bufferSlots = new Map<string, { slot: number; qwords: number; bytes: number }>();
+  for (const b of prog.buffers) {
+    const bytes = Number(b.count) * memWidthBytes(b.width);
+    const qwords = Math.max(1, Math.ceil(bytes / 8));
+    bufferSlots.set(b.name, { slot: nextEntrySlot, qwords, bytes });
+    nextEntrySlot += qwords;
+  }
+  for (const n of collectNames(prog.body)) {
+    if (!entrySlots.has(n)) entrySlots.set(n, nextEntrySlot++);
+  }
   // Slot 1 lives above the anchor (it IS the saved r15), so the frame below
   // r15 only has to cover slots 2..entryMaxSlot: 8 * (entryMaxSlot - 1) bytes.
-  const entryMaxSlot = ENTRY_FIRST_SLOT - 1 + entrySlots.size;
+  const entryMaxSlot = nextEntrySlot - 1;
   const entryFrameBase = align16((entryMaxSlot - 1) * 8);
   // Body rsp is kept ≡ 8 (mod 16) in both profiles so call sites align.
   const entryFrame = profile === "linux" ? entryFrameBase + 8 : entryFrameBase;
@@ -273,6 +311,9 @@ export function generateX86_64(
     if (slot === undefined) throw new Error(`internal: entry port '${p.name}' has no slot`);
     entryPortSlots.set(p.name, slot);
   }
+  /** Slot of the window's base: the entry port that carries rdi. */
+  const windowBaseSlot =
+    checked.windowPort !== null ? (entryPortSlots.get(checked.windowPort.name) ?? null) : null;
 
   const regTarget = (o: RegOperand): { base: RegBase; reg: RegisterDef } => {
     const t = checked.regBases.get(o);
@@ -282,10 +323,8 @@ export function generateX86_64(
     return { base: t.base, reg: t.reg };
   };
 
-  /** rax or rcx <- the handle slot of entry port `port`: mov r, [r15 + disp]. */
-  const loadHandle = (reg: "rax" | "rcx", port: string): void => {
-    const slot = entryPortSlots.get(port);
-    if (slot === undefined) throw new Error(`internal: no entry port named '${port}'`);
+  /** rax or rcx <- entry slot n of the entry frame: mov r, [r15 + disp]. */
+  const loadEntrySlot = (reg: "rax" | "rcx", slot: number): void => {
     // rbp = r15 + 8 at the entry, so slot n (at [rbp - 8n]) is [r15 + 8 - 8n].
     const disp = 8 - slot * 8;
     if (disp >= -128 && disp <= 127) {
@@ -294,6 +333,124 @@ export function generateX86_64(
       e.bytes(0x49, 0x8b, reg === "rax" ? 0x87 : 0x8f); // mov r, [r15+disp32]
       e.u32(disp >>> 0);
     }
+  };
+
+  /** rax or rcx <- the handle slot of entry port `port`. */
+  const loadHandle = (reg: "rax" | "rcx", port: string): void => {
+    const slot = entryPortSlots.get(port);
+    if (slot === undefined) throw new Error(`internal: no entry port named '${port}'`);
+    loadEntrySlot(reg, slot);
+  };
+
+  /** lea rax/rcx/rdi, [r15 + disp]: the address of an entry-frame slot. */
+  const leaEntry = (reg: "rax" | "rcx" | "rdi", disp: number): void => {
+    const regBits = reg === "rax" ? 0 : reg === "rcx" ? 1 : 7;
+    // rm = 111 with REX.B is r15 (rm = 101 would be r13).
+    if (disp >= -128 && disp <= 127) {
+      e.bytes(0x49, 0x8d, 0x40 | (regBits << 3) | 0x07, disp & 0xff); // lea r, [r15+disp8]
+    } else {
+      e.bytes(0x49, 0x8d, 0x80 | (regBits << 3) | 0x07); // lea r, [r15+disp32]
+      e.u32(disp >>> 0);
+    }
+  };
+
+  /** rax holds an address: load one element of `width`, zero extended. */
+  const emitLoadWidth = (width: RegWidth): void => {
+    switch (width) {
+      case "u8":
+        e.bytes(0x0f, 0xb6, 0x00); // movzx eax, byte [rax]
+        break;
+      case "u16":
+        e.bytes(0x0f, 0xb7, 0x00); // movzx eax, word [rax]
+        break;
+      case "u32":
+        e.bytes(0x8b, 0x00); // mov eax, [rax]  (zero-extends to rax)
+        break;
+      case "u64":
+        e.bytes(0x48, 0x8b, 0x00); // mov rax, [rax]
+        break;
+    }
+  };
+
+  /** rcx holds an address, rax a value: store one element of `width`. */
+  const emitStoreWidth = (width: RegWidth): void => {
+    switch (width) {
+      case "u8":
+        e.bytes(0x88, 0x01); // mov [rcx], al
+        break;
+      case "u16":
+        e.bytes(0x66, 0x89, 0x01); // mov [rcx], ax
+        break;
+      case "u32":
+        e.bytes(0x89, 0x01); // mov [rcx], eax
+        break;
+      case "u64":
+        e.bytes(0x48, 0x89, 0x01); // mov [rcx], rax
+        break;
+    }
+  };
+
+  /**
+   * Stage C, variant 1: compute the address of element `index` of a window or
+   * a buffer into rax, with the bounds check in front of it.
+   *
+   * The window's length is the loader's (rsi, kept in its entry slot); the
+   * buffer's is COUNT*WIDTH, a constant here. The check is:
+   *   - the offset arithmetic is checked: i > 2^64/WIDTH - 2 means i*WIDTH or
+   *     i*WIDTH + WIDTH would wrap, so the access is refused with 70;
+   *   - end = (i+1)*WIDTH is compared, unsigned, with the length: end > len
+   *     is 74, and the jump happens before any byte is read or written;
+   *   - address = base + (end - WIDTH).
+   * Three instructions carry the bounds check itself (load the length, compare,
+   * jump to the 74 stub) — no access to the memory being checked. A constant
+   * index into a buffer was checked at compile time and costs no check at all.
+   */
+  const emitMemAddress = (
+    fn: Fn,
+    target: MemTarget,
+    index: Operand,
+    indexConst: bigint | null,
+  ): void => {
+    const width = target.width;
+    const bytes = memWidthBytes(width);
+    const shift = memShiftOf(width);
+    const buf = target.kind === "buffer" ? bufferSlots.get(target.name) : undefined;
+    if (target.kind === "buffer" && !buf) {
+      throw new Error(`internal: buffer '${target.name}' has no slot in the entry frame`);
+    }
+    const bufBaseDisp = buf ? 8 - 8 * (buf.slot + buf.qwords - 1) : 0;
+
+    if (target.kind === "buffer" && indexConst !== null) {
+      // Constant index, checked against COUNT when the program was checked:
+      // the address is a fixed offset in the entry frame, with no run-time check.
+      leaEntry("rax", bufBaseDisp + Number(indexConst) * bytes);
+      return;
+    }
+
+    load(fn, "rax", index);
+    movRcxImm(maxIndexFor(width));
+    cmpRaxRcx();
+    e.jcc(0x87, "err:overflow"); // ja: (i+1)*WIDTH does not fit in u64 -> 70
+    e.bytes(0x48, 0x83, 0xc0, 0x01); // add rax, 1
+    if (shift > 0) e.bytes(0x48, 0xc1, 0xe0, shift); // shl rax, shift: end = (i+1)*WIDTH
+
+    if (target.kind === "window") {
+      if (windowLenSlot === null) throw new Error("internal: window length has no entry slot");
+      loadEntrySlot("rcx", windowLenSlot); // mov rcx, [r15+lenDisp]: the length
+    } else {
+      movRcxImm(target.bytes!); // the buffer's static length COUNT*WIDTH
+    }
+    cmpRaxRcx();
+    e.jcc(0x87, "err:bounds"); // ja: end > length -> 74, before the access
+    e.bytes(0x48, 0x83, 0xe8, bytes); // sub rax, WIDTH: offset = i*WIDTH
+
+    if (target.kind === "window") {
+      if (windowBaseSlot === null) throw new Error("internal: window base has no entry slot");
+      loadEntrySlot("rcx", windowBaseSlot); // the base the loader left in rdi
+    } else {
+      leaEntry("rcx", bufBaseDisp); // the buffer's base in the entry frame
+    }
+    e.bytes(0x48, 0x01, 0xc8); // add rax, rcx: address = base + offset
   };
 
   /** Add the register's offset to the base held in rax (read) or rcx (write). */
@@ -406,6 +563,19 @@ export function generateX86_64(
         break;
       }
       case "write": {
+        const mem = checked.memAccesses.get(s);
+        if (mem) {
+          const index = s.operands[1];
+          const value = s.operands[2];
+          if (!index || !value) {
+            throw new LocatedError(s.line, s.col, "internal: write without an index and a value");
+          }
+          emitMemAddress(fn, mem.target, index, mem.indexConst);
+          e.bytes(0x48, 0x89, 0xc1); // mov rcx, rax: the checked address
+          load(fn, "rax", value);
+          emitStoreWidth(mem.target.width);
+          break;
+        }
         const target = s.operands[0];
         const value = s.operands[1];
         if (!target || target.kind !== "reg" || !value) {
@@ -667,10 +837,31 @@ export function generateX86_64(
       }
 
       case "read": {
+        const mem = checked.memAccesses.get(node);
+        if (mem) {
+          emitMemAddress(fn, mem.target, b!, mem.indexConst);
+          emitLoadWidth(mem.target.width);
+          break;
+        }
         if (a.kind !== "reg") {
           throw new LocatedError(node.line, node.col, "internal: read without a device register");
         }
         emitRead(a);
+        break;
+      }
+
+      case "length": {
+        const mem = checked.memAccesses.get(node);
+        if (!mem) {
+          throw new LocatedError(node.line, node.col, "internal: length without a window or a buffer");
+        }
+        if (mem.target.kind === "window") {
+          if (windowLenSlot === null) throw new Error("internal: window length has no entry slot");
+          loadEntrySlot("rax", windowLenSlot); // the length the loader left in rsi
+        } else {
+          e.bytes(0x48, 0xb8); // mov rax, imm64: COUNT*WIDTH, a constant
+          e.u64(mem.target.bytes!);
+        }
         break;
       }
 
@@ -734,17 +925,34 @@ export function generateX86_64(
     e.bytes(0x48, 0x81, 0xec); // sub rsp, imm32
     e.u32(entryFrame);
   }
-  // The loader passes the device handle in rdi: the prologue moves it into the
-  // entry port's slot. `[[start]]` with no ports ignores rdi, as before.
-  for (const p of prog.ports) {
-    const slot = entryPortSlots.get(p.name)!;
+  // The loader passes the device handle (or a window's base) in rdi: the
+  // prologue moves it into the entry port's slot. A window also gets its
+  // length in rsi, stored in the slot right after the port's — entry slots 2
+  // and 3, the stage C loader contract. `[[start]]` with no ports ignores
+  // rdi and rsi, as before.
+  const storeRegToEntrySlot = (reg: "rdi" | "rsi", slot: number): void => {
     const disp = -slot * 8;
     if (disp >= -128 && disp <= 127) {
-      e.bytes(0x48, 0x89, 0x7d, disp & 0xff); // mov [rbp+disp8], rdi
+      e.bytes(0x48, 0x89, reg === "rdi" ? 0x7d : 0x75, disp & 0xff); // mov [rbp+disp8], rdi/rsi
     } else {
-      e.bytes(0x48, 0x89, 0xbd); // mov [rbp+disp32], rdi
+      e.bytes(0x48, 0x89, reg === "rdi" ? 0xbd : 0xb5); // mov [rbp+disp32], rdi/rsi
       e.u32(disp >>> 0);
     }
+  };
+  for (const p of prog.ports) {
+    storeRegToEntrySlot("rdi", entryPortSlots.get(p.name)!);
+  }
+  if (windowLenSlot !== null) storeRegToEntrySlot("rsi", windowLenSlot);
+
+  // A buffer starts at zero: the prologue zeroes its block of the entry frame,
+  // so no byte of a buffer is ever uninitialised. rdi and rsi are already in
+  // their slots, so the block is reached through r15.
+  for (const info of bufferSlots.values()) {
+    leaEntry("rdi", 8 - 8 * (info.slot + info.qwords - 1));
+    e.bytes(0x31, 0xc0); // xor eax, eax
+    e.bytes(0x48, 0xc7, 0xc1); // mov rcx, imm32
+    e.u32(info.qwords);
+    e.bytes(0xf3, 0x48, 0xab); // rep stosq
   }
 
   emitStmts(entryFn, prog.body);
@@ -835,6 +1043,7 @@ export function generateX86_64(
   errorStub("err:divzero", ERR_DIVZERO);
   errorStub("err:shift", ERR_SHIFT);
   errorStub("err:convert", ERR_CONVERT);
+  errorStub("err:bounds", ERR_BOUNDS);
 
   return { code: e.finish(), entry: 0 };
 }

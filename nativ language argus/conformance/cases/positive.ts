@@ -635,5 +635,32 @@ x >> bind >> v`,
     ),
   );
 
+  // --- stage C: memory bounds, error 74 ---------------------------------------
+  // A buffer's length is static, so the same case runs in the raw profile and
+  // the Linux cross-check: a non-constant index past COUNT is 74 before any
+  // access, in both.
+  add(
+    trapCase(
+      "buffer index past COUNT traps with 74 (bounds)",
+      `[[start]]
+[[effects io, memory]]
+[[buffer scratch : u8, 4:u64]]
+9:u64 >> bind >> i
+scratch, i >> read >> v`,
+      TRAP.BOUNDS,
+    ),
+  );
+  add(
+    trapCase(
+      "buffer write past COUNT traps with 74 (bounds)",
+      `[[start]]
+[[effects io, memory]]
+[[buffer scratch : u16, 2:u64]]
+5:u64 >> bind >> i
+scratch, i, 1:u16 >> write`,
+      TRAP.BOUNDS,
+    ),
+  );
+
   return cases;
 }

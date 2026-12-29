@@ -62,6 +62,7 @@ function oracleSelfCheck(): void {
     ["result", 1234, true],
     ["trap", 70, true],
     ["trap", 73, true],
+    ["trap", 74, true],
     ["trap", 1001, false], // a trap must live in 64..127
     ["trap", 0, false],
     ["status", 0, true],

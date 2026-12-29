@@ -10,7 +10,7 @@ Sursa: inventarul de limbaj al agentului de specificație (sesiune d7a9f70e) și
   `ice2.argus:3:10: error: region 'idle' never returns (every path reenters), so its result port 'r' is never bound`.
   Diagnostic la regiune, nu ICE; generatorul nu mai emite întoarcere prin cădere pentru o regiune care nu cade prin.
 
-**R4 — DESCHIS (critic, MMIO).** Valorile negative la `at`, `span` și `offset` de registru ocolesc toate verificările de încadrare. Reproducere: registru `-8:u64` într-un bloc la `0x10000000` compilează, iar codul mașină conține `movabs $0xffffff8,%rcx` + `mov %al,(%rcx)` — scriere cu 8 octeți **înaintea** blocului. Verificările din checker sunt doar relative (`span === 0`, `offset % width`, `offset + width > span`), deci trec toate pentru valori negative. Corect: valori negative respinse la parsare/verificare, cu linie și coloană; test negativ pentru `at`, `span` și `offset`.
+- **R4 — REPARAT.** Valorile negative la `at`, `span` și `offset` de registru sunt respinse la parsare, cu linia și coloana: `device address cannot be negative`, `device span cannot be negative`, `register offset cannot be negative`. Teste negative în `test/run-tests.ts` (R4).
 
 ## REPRODUS PRIN EXECUȚIE (nu mai e ipoteză)
 
