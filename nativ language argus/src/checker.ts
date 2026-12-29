@@ -18,7 +18,15 @@
 // All errors are collected so a single run reports everything it can.
 
 import { CompileError, type Diag } from "./diagnostics";
-import { INT_TYPES, MAX_U64, isIntType, isSigned, widthOf } from "./types";
+import {
+  INT_TYPES,
+  MAX_U64,
+  deviceNameOf,
+  isIntType,
+  isSigned,
+  widthOf,
+  type DeviceType,
+} from "./types";
 import type {
   DeviceDef,
   ForkStmt,
@@ -46,8 +54,25 @@ export interface RegionCheck {
   returns: boolean;
 }
 
+/**
+ * Where the address of a register access comes from: the stage A `at` clause
+ * named in source, or the handle of an entry port (stage B).
+ */
+export type RegBase =
+  | { kind: "address"; addr: bigint }
+  | { kind: "handle"; port: string };
+
+/** A checked register access: which device and register, and its base. */
+export interface RegTarget {
+  base: RegBase;
+  device: string;
+  reg: RegisterDef;
+}
+
 export interface CheckResult {
   regions: Map<string, RegionCheck>;
+  /** Every device register access, with where its base address comes from. */
+  regBases: Map<RegOperand, RegTarget>;
   /**
    * The type of every operand at the point where it is used, resolved on the
    * path that actually reaches that use. This — not a per-name map — is what
@@ -98,7 +123,7 @@ export function check(prog: Program, file: string): CheckResult {
     if (dev.span === 0n) {
       err(dev.line, dev.col, `device '${dev.name}' has span 0 — a device spans at least one byte`);
     }
-    if (dev.address + dev.span > MAX_U64) {
+    if (dev.address !== null && dev.address + dev.span > MAX_U64) {
       err(dev.line, dev.col, `device '${dev.name}': address + span exceeds u64`);
     }
 
@@ -143,6 +168,35 @@ export function check(prog: Program, file: string): CheckResult {
       }
     }
   }
+
+  // --- entry ports: the device handle the loader passes in rdi -------------
+  // A `[[device]]` block without `at` is a nominal type, and the only value of
+  // that type is the entry port that carries the handle. There is no integer
+  // that converts to it, so a program that has no port of the type cannot name
+  // a register of that device at all.
+  const entryPorts = new Map<string, Port>();
+  prog.ports.forEach((p, idx) => {
+    if (idx > 0) {
+      err(
+        p.line,
+        p.col,
+        `the entry has ${prog.ports.length} ports — the loader passes one device handle in rdi, so at most one entry port is supported`,
+      );
+      return;
+    }
+    const devName = deviceNameOf(p.type as DeviceType);
+    if (!devices.has(devName)) {
+      const names = [...devices.keys()];
+      err(
+        p.line,
+        p.col,
+        `entry port '${p.name}' has type '${devName}' — an entry port takes a device type declared with [[device]]` +
+          (names.length > 0 ? `: ${names.join(", ")}` : " (no device is declared)"),
+      );
+      return;
+    }
+    entryPorts.set(p.name, p);
+  });
 
   // --- region table --------------------------------------------------------
   const regions = new Map<string, RegionCheck>();
@@ -213,34 +267,68 @@ export function check(prog: Program, file: string): CheckResult {
   // --- bodies --------------------------------------------------------------
   const operandTypes = new Map<Operand, Type>();
   const regLookups = new Map<RegOperand, RegisterDef | null>();
+  const regBases = new Map<RegOperand, RegBase>();
 
-  /** Resolve `device.register`, reporting unknown device/register at its location. */
+  /** The entry port that carries a handle of device `name`, if the graph has one. */
+  const handleFor = (name: string): Port | undefined => {
+    for (const p of entryPorts.values()) {
+      if (deviceNameOf(p.type as DeviceType) === name) return p;
+    }
+    return undefined;
+  };
+
+  /**
+   * Resolve `x.register`, reporting unknown device/register at its location.
+   * `x` is either an entry port (its type names the device) or a device name.
+   * The base address is decided here too: a port prefix uses that handle, a
+   * device prefix uses its `at` clause when it has one, and otherwise the only
+   * handle of that device type the graph has.
+   */
   const regOf = (o: RegOperand): RegisterDef | null => {
     if (regLookups.has(o)) return regLookups.get(o)!;
     let found: RegisterDef | null = null;
-    const dev = devices.get(o.device);
+    const port = entryPorts.get(o.device);
+    const devName = port ? deviceNameOf(port.type as DeviceType) : o.device;
+    const dev = devices.get(devName);
     if (!dev) {
-      const names = [...devices.keys()];
-      err(
-        o.line,
-        o.col,
-        names.length > 0
-          ? `unknown device '${o.device}' — declared devices: ${names.join(", ")}`
-          : `unknown device '${o.device}' — no device is declared`,
-      );
+      if (!port) {
+        const names = [...devices.keys()];
+        err(
+          o.line,
+          o.col,
+          names.length > 0
+            ? `unknown device '${o.device}' — declared devices: ${names.join(", ")}`
+            : `unknown device '${o.device}' — no device is declared`,
+        );
+      }
     } else {
-      const reg = registerMaps.get(o.device)!.get(o.register);
+      const reg = registerMaps.get(devName)!.get(o.register);
       if (!reg) {
         const names = dev.registers.map((r) => r.name);
         err(
           o.regLine,
           o.regCol,
           names.length > 0
-            ? `unknown register '${o.device}.${o.register}' — device '${o.device}' declares: ${names.join(", ")}`
-            : `unknown register '${o.device}.${o.register}' — device '${o.device}' declares no registers`,
+            ? `unknown register '${o.device}.${o.register}' — device '${devName}' declares: ${names.join(", ")}`
+            : `unknown register '${o.device}.${o.register}' — device '${devName}' declares no registers`,
         );
       } else {
         found = reg;
+        // Where the base comes from: the port the source named, else the `at`
+        // clause, else the handle of that device type — and if the graph has
+        // none, the register cannot be named at all.
+        const handle = port ?? (dev.address === null ? handleFor(devName) : undefined);
+        if (handle) {
+          regBases.set(o, { base: { kind: "handle", port: handle.name }, device: devName, reg });
+        } else if (dev.address !== null) {
+          regBases.set(o, { base: { kind: "address", addr: dev.address }, device: devName, reg });
+        } else {
+          err(
+            o.line,
+            o.col,
+            `cannot name register '${o.device}.${o.register}': device '${devName}' has no 'at' address and the graph has no entry port of type '${devName}' — the handle comes from the loader as [[start (h : ${devName})]]`,
+          );
+        }
       }
     }
     regLookups.set(o, found);
@@ -270,7 +358,16 @@ export function check(prog: Program, file: string): CheckResult {
     } else {
       const bound = env.get(o.name);
       if (bound === undefined) {
-        err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
+        if (entryPorts.has(o.name)) {
+          // A handle is not a value: it can only be the prefix of a register.
+          err(
+            o.line,
+            o.col,
+            `'${o.name}' is a device handle, not a value — access its registers as '${o.name}.<register>'`,
+          );
+        } else {
+          err(o.line, o.col, `unknown name '${o.name}' — a value must be defined earlier in this region`);
+        }
         t = "unknown";
       } else {
         t = bound;
@@ -686,5 +783,5 @@ export function check(prog: Program, file: string): CheckResult {
   }
 
   if (diags.length > 0) throw new CompileError(file, diags);
-  return { regions, operandTypes };
+  return { regions, regBases, operandTypes };
 }

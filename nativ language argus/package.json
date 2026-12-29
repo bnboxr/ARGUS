@@ -6,9 +6,10 @@
   "description": "ARGUS seed compiler: typed value graphs with the full integer surface -> x86-64 ELF, no assembler or linker",
   "scripts": {
     "compile": "bun run src/cli.ts",
-    "test": "bun run test/run-tests.ts && bun run test/int-tests.ts && bun run test/raw-tests.ts && bun run test/device-tests.ts",
-    "test:raw": "bun run test/raw-tests.ts && bun run test/device-tests.ts",
+    "test": "bun run test/run-tests.ts && bun run test/int-tests.ts && bun run test/raw-tests.ts && bun run test/device-tests.ts && bun run test/device-b-tests.ts",
+    "test:raw": "bun run test/raw-tests.ts && bun run test/device-tests.ts && bun run test/device-b-tests.ts",
     "test:device": "bun run test/device-tests.ts",
+    "test:device-b": "bun run test/device-b-tests.ts",
     "test:ints": "bun run test/int-tests.ts",
     "test:conformance": "bun run conformance/runner.ts",
     "test:fuzz": "bun run conformance/runner.ts --fuzz-only",

@@ -26,6 +26,7 @@ import type { Token } from "./lexer";
 import {
   INT_TYPES,
   TYPE_NAMES,
+  deviceType,
   fitsIn,
   isIntType,
   minOf,
@@ -198,10 +199,14 @@ export interface RegisterDef {
  * A device block: the binding clause (`at ADDR:u64, span N:u64`) is kept apart
  * from the register map. Stage B drops only the `at` clause; the `[[register]]`
  * lines stay byte-for-byte the same in A, B and C.
+ *
+ * `address` is the stage A binding from source. It is null when the block has
+ * no `at` clause: the device is then a nominal type whose handle must arrive
+ * as an entry port (`[[start (h : NAME)]]`), never as an integer.
  */
 export interface DeviceDef {
   name: string;
-  address: bigint;
+  address: bigint | null;
   span: bigint;
   registers: RegisterDef[];
   line: number;
@@ -235,6 +240,8 @@ export interface Program {
   /** Effect row of the graph. Absent row defaults to {io} (harness profile). */
   effects: Set<string>;
   hasEffectsDecl: boolean;
+  /** Entry ports of the graph: `[[start (dev : uart)]]`. Empty for `[[start]]`. */
+  ports: Port[];
   devices: DeviceDef[];
   regions: RegionDef[];
   body: Stmt[];
@@ -394,7 +401,12 @@ class Parser {
   parseProgram(): Program {
     const first = this.lines[0];
     if (!first) this.fail(undefined, "a program starts with [[start]]");
-    if (!(first.length === 1 && first[0]!.kind === "start")) {
+    let ports: Port[] = [];
+    if (first.length === 1 && first[0]!.kind === "start") {
+      // `[[start]]`: no entry ports, the loader's handle is ignored.
+    } else if (first[0]!.kind === "tagopen" && first[0]!.text === "start") {
+      ports = this.parseStartLine(first);
+    } else {
       this.fail(first[0], "a program starts with [[start]]");
     }
     this.i = 1;
@@ -441,10 +453,56 @@ class Parser {
       );
     }
 
-    return { effects, hasEffectsDecl, devices, regions, body: stmts, exit };
+    return { effects, hasEffectsDecl, ports, devices, regions, body: stmts, exit };
   }
 
-  /** `[[device NAME : at ADDR:u64, span N:u64]]` … `[[end]]` with its registers. */
+  /**
+   * `[[start (dev : uart)]]` — the entry ports of the graph. A port's type is
+   * a device name declared with `[[device]]`; the checker resolves it, because
+   * the devices come after this line.
+   */
+  parseStartLine(line: Token[]): Port[] {
+    const r = new LineReader(line, this.file);
+    const tag = r.expect("tagopen", "expected [[start");
+    if (tag.text !== "start") this.fail(tag, "expected [[start");
+    const ports = this.parseEntryPorts(r);
+    r.expect("tagclose", "expected ']]' to close [[start …]]");
+    r.endOfLine();
+    return ports;
+  }
+
+  parseEntryPorts(r: LineReader): Port[] {
+    r.expect("lparen", "expected '(' before the entry ports, e.g. [[start (dev : uart)]]");
+    const ports: Port[] = [];
+    if (r.peek()?.kind !== "rparen") {
+      for (;;) {
+        const nameTok = r.expect("ident", "expected an entry port name");
+        this.checkName(nameTok, "an entry port");
+        r.expect("colon", `expected ':' after entry port '${nameTok.text}'`);
+        const tyTok = r.expect("ident", `expected a device type after '${nameTok.text}:'`);
+        ports.push({
+          name: nameTok.text,
+          type: deviceType(tyTok.text),
+          line: nameTok.line,
+          col: nameTok.col,
+        });
+        if (r.peek()?.kind === "comma") {
+          r.next();
+          continue;
+        }
+        break;
+      }
+    }
+    r.expect("rparen", "expected ')' after the entry ports");
+    return ports;
+  }
+
+  /**
+   * `[[device NAME : at ADDR:u64, span N:u64]]` (stage A: the address is named
+   * in source) or `[[device NAME : span N:u64]]` (stage B: the device is a
+   * nominal type and its handle arrives as an entry port). Only the binding
+   * clause differs; the register map inside is the same either way.
+   */
   parseDevice(): DeviceDef {
     const line = this.lines[this.i]!;
     const r = new LineReader(line, this.file);
@@ -454,22 +512,31 @@ class Parser {
     this.checkName(nameTok, "a device");
     r.expect("colon", "expected ':' after the device name");
 
-    // Binding clause, kept apart from the register map: at ADDR:u64, span N:u64.
-    const atTok = r.expect("ident", "expected 'at' and the device address: [[device name : at ADDR:u64, span N:u64]]");
-    if (atTok.text !== "at") {
-      this.fail(atTok, `expected the address clause 'at ADDR:u64', found '${atTok.text}'`);
-    }
-    const addrTok = r.expect("number", "expected the device address after 'at'");
-    if (addrTok.text.startsWith("-")) {
-      this.fail(addrTok, `device address cannot be negative: got ${addrTok.text}`);
-    }
-    r.expect("colon", "a device address needs a type annotation, e.g. 268435456:u64");
-    const addrTy = r.expect("ident", "expected u64 after the address ':'");
-    if (addrTy.text !== "u64") this.fail(addrTy, `a device address is u64, got '${addrTy.text}'`);
-    r.expect("comma", "expected ',' after the device address");
-    const spanTok = r.expect("ident", "expected 'span' and the device span: at ADDR:u64, span N:u64");
-    if (spanTok.text !== "span") {
-      this.fail(spanTok, `expected the span clause 'span N:u64' after the address, found '${spanTok.text}'`);
+    // Binding clause, kept apart from the register map: [at ADDR:u64,] span N:u64.
+    let address: bigint | null = null;
+    const head = r.expect(
+      "ident",
+      "expected 'at ADDR:u64, span N:u64' or 'span N:u64': [[device name : span N:u64]]",
+    );
+    if (head.text === "at") {
+      const addrTok = r.expect("number", "expected the device address after 'at'");
+      if (addrTok.text.startsWith("-")) {
+        this.fail(addrTok, `device address cannot be negative: got ${addrTok.text}`);
+      }
+      r.expect("colon", "a device address needs a type annotation, e.g. 268435456:u64");
+      const addrTy = r.expect("ident", "expected u64 after the address ':'");
+      if (addrTy.text !== "u64") this.fail(addrTy, `a device address is u64, got '${addrTy.text}'`);
+      r.expect("comma", "expected ',' after the device address");
+      address = BigInt(addrTok.text);
+      const spanTok = r.expect("ident", "expected 'span' and the device span: span N:u64");
+      if (spanTok.text !== "span") {
+        this.fail(spanTok, `expected the span clause 'span N:u64' after the address, found '${spanTok.text}'`);
+      }
+    } else if (head.text !== "span") {
+      this.fail(
+        head,
+        `expected the binding clause 'at ADDR:u64, span N:u64' or 'span N:u64', found '${head.text}'`,
+      );
     }
     const spanTokNum = r.expect("number", "expected the device span in bytes after 'span'");
     if (spanTokNum.text.startsWith("-")) {
@@ -507,7 +574,7 @@ class Parser {
 
     return {
       name: nameTok.text,
-      address: BigInt(addrTok.text),
+      address,
       span: BigInt(spanTokNum.text),
       registers,
       line: nameTok.line,

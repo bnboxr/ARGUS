@@ -1,16 +1,21 @@
 // Test-only loader for ARGUS freestanding (raw) images that touch a device.
 // NOT part of the toolchain: the compiler itself never uses gcc, libc or a
-// linker, and this harness is only how the three execution proofs are run.
+// linker, and this harness is only how the execution proofs are run.
 //
 //   gcc -O2 -o device-harness device-harness.c
-//   ./device-harness ready|timeout|reread image.raw
+//   ./device-harness ready|timeout|reread image.raw [dev_addr]
 //
-// It maps the device page at 268435456 (0x1000_0000), PROT_READ|PROT_WRITE and
-// never executable, and arms it PROT_NONE. Every access to the page faults;
-// the SIGSEGV handler answers the access (status reads see the scripted value)
-// and sets TF, so the SIGTRAP handler re-arms the page right after that one
+// It maps the device page (at 268435456 = 0x1000_0000 by default, or at the
+// address given as the third argument), PROT_READ|PROT_WRITE and never
+// executable, and arms it PROT_NONE. Every access to the page faults; the
+// SIGSEGV handler answers the access (status reads see the scripted value) and
+// sets TF, so the SIGTRAP handler re-arms the page right after that one
 // instruction. That way every read and every write is counted exactly, and a
 // STATUS value can change between two reads of the same driver run.
+//
+// The page address is passed to the image in rdi, the entry convention of
+// stage B: the loader hands the device handle over in the first argument
+// register. Stage A images ignore rdi and use their source-declared address.
 //
 // The image itself is mapped read+exec only (never writable) and is checked to
 // be flat, to end in `ret`, and to contain no `syscall` opcode 0f 05.
@@ -99,8 +104,8 @@ static int perms_of(void *addr, char out[5]) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 3) {
-    fprintf(stderr, "usage: device-harness <ready|timeout|reread> <image.raw>\n");
+  if (argc != 3 && argc != 4) {
+    fprintf(stderr, "usage: device-harness <ready|timeout|reread> <image.raw> [dev_addr]\n");
     return 2;
   }
   if (strcmp(argv[1], "ready") == 0) mode = 0;
@@ -109,6 +114,17 @@ int main(int argc, char **argv) {
   else {
     fprintf(stderr, "unknown mode '%s'\n", argv[1]);
     return 2;
+  }
+
+  uintptr_t dev_addr = DEV_ADDR;
+  if (argc == 4) {
+    char *end = NULL;
+    unsigned long long v = strtoull(argv[3], &end, 0);
+    if (end == argv[3] || *end != '\0' || v == 0 || (v & 0xfff) != 0) {
+      fprintf(stderr, "device address '%s' must be a page-aligned number\n", argv[3]);
+      return 2;
+    }
+    dev_addr = (uintptr_t)v;
   }
 
   FILE *f = fopen(argv[2], "rb");
@@ -139,10 +155,10 @@ int main(int argc, char **argv) {
 
   pg = (size_t)sysconf(_SC_PAGESIZE);
 
-  // The device page: at the source-declared address, never executable.
-  void *d = mmap((void *)DEV_ADDR, pg, PROT_NONE,
+  // The device page: at the address the loader chose, never executable.
+  void *d = mmap((void *)dev_addr, pg, PROT_NONE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  if (d != (void *)DEV_ADDR) {
+  if (d != (void *)dev_addr) {
     perror("mmap device page");
     return 2;
   }
@@ -175,8 +191,9 @@ int main(int argc, char **argv) {
   sa.sa_sigaction = on_trap;
   if (sigaction(SIGTRAP, &sa, NULL) != 0) { perror("sigaction TRAP"); return 2; }
 
-  long (*entry)(void) = (long (*)(void))mem;
-  long result = entry();
+  // The handle is passed in rdi (the first integer argument register).
+  long (*entry)(void *) = (long (*)(void *))mem;
+  long result = entry((void *)dev);
 
   // The last access re-armed the page PROT_NONE; open it to read the result.
   if (mprotect(dev, pg, PROT_READ | PROT_WRITE) != 0) { perror("mprotect dev"); return 2; }
@@ -187,9 +204,9 @@ int main(int argc, char **argv) {
     return 3;
   }
 
-  printf("image_bytes=%ld result=%ld reads=%ld writes=%ld status=%u data4=%u data4_7=%u,%u,%u,%u code_perms=%s dev_perms=%s\n",
+  printf("image_bytes=%ld result=%ld reads=%ld writes=%ld status=%u data4=%u data4_7=%u,%u,%u,%u dev_addr=%lx code_perms=%s dev_perms=%s\n",
          n, result, reads, writes, (unsigned)dev[0], (unsigned)dev[4],
          (unsigned)dev[4], (unsigned)dev[5], (unsigned)dev[6], (unsigned)dev[7],
-         codePerms, devPerms);
+         (unsigned long)dev_addr, codePerms, devPerms);
   return 0;
 }

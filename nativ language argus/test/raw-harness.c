@@ -7,6 +7,12 @@
 // It refuses images that contain an ELF header (the image must be flat, entry
 // at offset 0) or the x86-64 `syscall` opcode 0f 05 anywhere, maps the bytes
 // read+exec, calls entry, and prints the value returned in rax.
+//
+//   ./raw-harness image.raw [handle]
+//
+// The optional handle is passed to the image in rdi — the entry convention of
+// stage B: the loader hands the device handle over in the first argument
+// register. Without it rdi is 0.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,9 +21,18 @@
 #include <unistd.h>
 
 int main(int argc, char **argv) {
-  if (argc != 2) {
-    fprintf(stderr, "usage: raw-harness <image.raw>\n");
+  if (argc != 2 && argc != 3) {
+    fprintf(stderr, "usage: raw-harness <image.raw> [handle]\n");
     return 2;
+  }
+  unsigned long long handle = 0;
+  if (argc == 3) {
+    char *end = NULL;
+    handle = strtoull(argv[2], &end, 0);
+    if (end == argv[2] || *end != '\0') {
+      fprintf(stderr, "handle '%s' must be a number\n", argv[2]);
+      return 2;
+    }
   }
 
   FILE *f = fopen(argv[1], "rb");
@@ -56,9 +71,10 @@ int main(int argc, char **argv) {
   memcpy(mem, img, (size_t)n);
   if (mprotect(mem, map, PROT_READ | PROT_EXEC) != 0) { perror("mprotect"); return 2; }
 
-  long (*entry)(void) = (long (*)(void))mem;
-  long result = entry();
+  // The handle is passed in rdi (the first integer argument register).
+  long (*entry)(void *) = (long (*)(void *))mem;
+  long result = entry((void *)(unsigned long)handle);
 
-  printf("image_bytes=%ld result=%ld\n", n, result);
+  printf("image_bytes=%ld result=%ld handle=%llx\n", n, result, handle);
   return 0;
 }

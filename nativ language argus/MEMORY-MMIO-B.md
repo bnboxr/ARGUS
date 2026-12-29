@@ -46,3 +46,12 @@ Compilează, dar **nu poate porni**: intrarea unui ELF nu primește argumente AR
 ## Ce rămâne deschis după B
 - Cine garantează că la adresa primită există `span` octeți: **încărcătorul**. Contract de încredere, scris în specificație.
 - Izolarea între regiuni devine reală abia când tipul e transmis ca parametru și nu poate fi obținut altfel — se dovedește cu testul negativ de mai sus.
+
+## Decizii de implementare (B, aplicate în compilator)
+- **`at` rămâne acceptat** (nu e interzis): un `[[device]]` cu `at` e legarea din A și merge în continuare neschimbat; un `[[device]]` fără `at` e tip nominal și ia adresa din portul de intrare. Ambele forme într-un singur compilator, ca programele din A să nu se strice.
+- **Prefixul accesului** `x.registru`: dacă `x` e numele unui port de intrare, dispozitivul e tipul portului; altfel `x` e numele unui dispozitiv declarat. Dacă dispozitivul are `at`, adresa vine din `at`; dacă are și port de tipul lui, portul câștigă; fără `at` și fără port → eroare la compilare, cu linia și coloana numelui.
+- **Cel mult un port de intrare** în această etapă: încărcătorul pune un singur mâner în `rdi`. Al doilea port → eroare explicită. Un port de intrare trebuie să aibă tip de dispozitiv declarat.
+- **Mânerul în slot**: prologul intrării scrie `rdi` în slotul portului din cadrul intrării; regiunile ajung la el prin `r15` (ancora intrării), deci `dev.status` merge și într-o regiune cu `!device`. Un port nu e valoare: `dev >> bind >> x` e eroare.
+- **Tipul nominal** e `device:<nume>` în verificator: nicio conversie din întreg spre el, nicio conversie din el spre întreg; o regiune nu poate lua încă un asemenea tip ca parametru (eroare de tip necunoscut).
+- **Profilul Linux** compilează sursa B, dar nu o rulează: intrarea unui ELF nu primește mâner ARGUS în `rdi`.
+- **Harness**: `test/device-harness.c` primește acum `[dev_addr]` și pasează pagina în `rdi`; `test/raw-harness.c` primește `[handle]` și îl pasează în `rdi`. Dovada B rulează la `0x2000_0000` și `0x3000_0000` — adrese pe care sursa nu le numește.

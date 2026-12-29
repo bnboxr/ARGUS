@@ -6,7 +6,27 @@
 // what makes comparisons and conversions exact at every width.
 
 export type IntType = "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64";
-export type Type = IntType | "bool" | "status" | "unknown";
+
+/**
+ * A device type is nominal: `device:uart` names the handle of the device
+ * `uart` and nothing else. There is no conversion from an integer to it, so a
+ * handle can only arrive from the loader through an entry port.
+ */
+export type DeviceType = `device:${string}`;
+export type Type = IntType | "bool" | "status" | "unknown" | DeviceType;
+
+export function deviceType(name: string): DeviceType {
+  return `device:${name}`;
+}
+
+export function isDeviceType(t: Type | string): t is DeviceType {
+  return t.startsWith("device:");
+}
+
+/** The device a nominal type names, e.g. `device:uart` -> `uart`. */
+export function deviceNameOf(t: DeviceType): string {
+  return t.slice("device:".length);
+}
 
 export const INT_TYPES: readonly IntType[] = [
   "u8",

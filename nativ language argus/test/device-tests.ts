@@ -427,7 +427,7 @@ reject(
 );
 
 reject(
-  "device header needs the at clause",
+  "device header needs a binding clause (`at ADDR:u64, span N:u64` or `span N:u64`)",
   `[[start]]
 [[effects io, device]]
 [[device uart : 268435456:u64, span 8:u64]]
@@ -436,7 +436,7 @@ reject(
 0:u8 >> !exit
 [[end]]
 `,
-  /expected 'at' and the device address/,
+  /:3:17: error: expected 'at ADDR:u64, span N:u64' or 'span N:u64'/,
 );
 
 reject(

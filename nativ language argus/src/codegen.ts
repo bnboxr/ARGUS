@@ -25,11 +25,10 @@
 //             and `ret`s to the loader. Overflow returns 70 in rax after
 //             unwinding to the entry frame.
 
-import type { CheckResult } from "./checker";
+import type { CheckResult, RegBase } from "./checker";
 import { LocatedError } from "./diagnostics";
 import type {
   Arm,
-  DeviceDef,
   ForkStmt,
   Operand,
   Port,
@@ -162,6 +161,14 @@ function allocSlots(names: string[]): Map<string, number> {
   return map;
 }
 
+/**
+ * The slot name of an entry port. An entry port is a handle, not a value, so
+ * it can never collide with a value name from the source.
+ */
+function portSlotName(name: string): string {
+  return `$port:${name}`;
+}
+
 export function generateX86_64(
   prog: Program,
   checked: CheckResult,
@@ -220,29 +227,100 @@ export function generateX86_64(
     loadMem(reg, slotDisp(fn, op.name, op));
   };
 
-  // --- device accesses (variant A) -----------------------------------------
-  // A device block binds an address (`at`) and a register map (`offset`,
-  // `width`); the register's meaning never depends on the address. An access
-  // is exactly one load or store instruction at address + offset, emitted in
-  // program order — no fusion, no elimination, no motion across another
-  // access. That is the volatility rule, and the re-read test guards it.
-  const devices = new Map<string, DeviceDef>();
-  for (const d of prog.devices) if (!devices.has(d.name)) devices.set(d.name, d);
+  // --- device accesses (variants A and B) ----------------------------------
+  // A device block binds an address (`at`) or receives it as a handle, and a
+  // register map (`offset`, `width`); the register's meaning never depends on
+  // the address. An access is exactly one load or store instruction at
+  // base + offset, emitted in program order — no fusion, no elimination, no
+  // motion across another access. That is the volatility rule, and the re-read
+  // test guards it.
+  //
+  // Stage B: the base is the handle that arrived in rdi. The entry prologue
+  // stores it in a stack slot of the entry frame (values live in slots), and
+  // any region reaches that slot through r15, the entry anchor, which regions
+  // never touch.
+  // --- entry frame ---------------------------------------------------------
+  // Entry port slots come first: the handle the loader left in rdi is stored
+  // in the port's own slot by the prologue, so values still live in slots.
+  const entrySlots = allocSlots([
+    ...prog.ports.map((p) => portSlotName(p.name)),
+    ...collectNames(prog.body),
+  ]);
+  const entryFrameBase = align16(entrySlots.size * 8);
+  // Body rsp is kept ≡ 8 (mod 16) in both profiles so call sites align.
+  const entryFrame = profile === "linux" ? entryFrameBase + 8 : entryFrameBase;
 
-  const regTarget = (o: RegOperand): { addr: bigint; reg: RegisterDef } => {
-    const dev = devices.get(o.device);
-    const reg = dev?.registers.find((r) => r.name === o.register);
-    if (!dev || !reg) {
+  const entryFn: Fn = {
+    slots: entrySlots,
+    params: [],
+    bodyLabel: null,
+    scratchBase: entrySlots.size,
+  };
+
+  const entryPortSlots = new Map<string, number>();
+  for (const p of prog.ports) {
+    const slot = entrySlots.get(portSlotName(p.name));
+    if (slot === undefined) throw new Error(`internal: entry port '${p.name}' has no slot`);
+    entryPortSlots.set(p.name, slot);
+  }
+
+  const regTarget = (o: RegOperand): { base: RegBase; reg: RegisterDef } => {
+    const t = checked.regBases.get(o);
+    if (!t) {
       throw new LocatedError(o.line, o.col, `internal: device register '${o.device}.${o.register}' was not checked`);
     }
-    return { addr: dev.address + reg.offset, reg };
+    return { base: t.base, reg: t.reg };
+  };
+
+  /** rax or rcx <- the handle slot of entry port `port`: mov r, [r15 + disp]. */
+  const loadHandle = (reg: "rax" | "rcx", port: string): void => {
+    const slot = entryPortSlots.get(port);
+    if (slot === undefined) throw new Error(`internal: no entry port named '${port}'`);
+    // rbp = r15 + 8 at the entry, so slot n (at [rbp - 8n]) is [r15 + 8 - 8n].
+    const disp = 8 - slot * 8;
+    if (disp >= -128 && disp <= 127) {
+      e.bytes(0x49, 0x8b, reg === "rax" ? 0x47 : 0x4f, disp & 0xff); // mov r, [r15+disp8]
+    } else {
+      e.bytes(0x49, 0x8b, reg === "rax" ? 0x87 : 0x8f); // mov r, [r15+disp32]
+      e.u32(disp >>> 0);
+    }
+  };
+
+  /** Add the register's offset to the base held in rax (read) or rcx (write). */
+  const addOffset = (reg: "rax" | "rcx", off: bigint): void => {
+    if (off === 0n) return;
+    if (off <= 0x7fffffffn) {
+      if (reg === "rax") {
+        e.bytes(0x48, 0x05); // add rax, imm32
+        e.u32(Number(off));
+      } else {
+        e.bytes(0x48, 0x81, 0xc1); // add rcx, imm32
+        e.u32(Number(off));
+      }
+      return;
+    }
+    // An offset beyond 2 GiB: build it in a scratch register, then add.
+    if (reg === "rax") {
+      e.bytes(0x48, 0xb9); // mov rcx, imm64
+      e.u64(off);
+      e.bytes(0x48, 0x01, 0xc8); // add rax, rcx
+    } else {
+      e.bytes(0x48, 0xba); // mov rdx, imm64
+      e.u64(off);
+      e.bytes(0x48, 0x01, 0xd1); // add rcx, rdx
+    }
   };
 
   /** One volatile read: address into rax, then a single load, zero-extended. */
   const emitRead = (o: RegOperand): void => {
-    const { addr, reg } = regTarget(o);
-    e.bytes(0x48, 0xb8); // mov rax, imm64 (the absolute address)
-    e.u64(addr);
+    const { base, reg } = regTarget(o);
+    if (base.kind === "address") {
+      e.bytes(0x48, 0xb8); // mov rax, imm64 (the absolute address)
+      e.u64(base.addr + reg.offset);
+    } else {
+      loadHandle("rax", base.port);
+      addOffset("rax", reg.offset);
+    }
     switch (reg.width) {
       case "u8":
         e.bytes(0x0f, 0xb6, 0x00); // movzx eax, byte [rax]
@@ -261,9 +339,14 @@ export function generateX86_64(
 
   /** One volatile write: address into rcx, value into rax, then a single store. */
   const emitWrite = (fn: Fn, target: RegOperand, value: Operand): void => {
-    const { addr, reg } = regTarget(target);
-    e.bytes(0x48, 0xb9); // mov rcx, imm64 (the absolute address)
-    e.u64(addr);
+    const { base, reg } = regTarget(target);
+    if (base.kind === "address") {
+      e.bytes(0x48, 0xb9); // mov rcx, imm64 (the absolute address)
+      e.u64(base.addr + reg.offset);
+    } else {
+      loadHandle("rcx", base.port);
+      addOffset("rcx", reg.offset);
+    }
     load(fn, "rax", value);
     switch (reg.width) {
       case "u8":
@@ -632,18 +715,6 @@ export function generateX86_64(
   };
 
   // --- entry (the graph body) ---------------------------------------------
-  const entrySlots = allocSlots(collectNames(prog.body));
-  const entryFrameBase = align16(entrySlots.size * 8);
-  // Body rsp is kept ≡ 8 (mod 16) in both profiles so call sites align.
-  const entryFrame = profile === "linux" ? entryFrameBase + 8 : entryFrameBase;
-
-  const entryFn: Fn = {
-    slots: entrySlots,
-    params: [],
-    bodyLabel: null,
-    scratchBase: entrySlots.size,
-  };
-
   e.label("entry");
   e.u8(0x55); // push rbp
   e.bytes(0x48, 0x89, 0xe5); // mov rbp, rsp
@@ -652,6 +723,18 @@ export function generateX86_64(
   if (entryFrame > 0) {
     e.bytes(0x48, 0x81, 0xec); // sub rsp, imm32
     e.u32(entryFrame);
+  }
+  // The loader passes the device handle in rdi: the prologue moves it into the
+  // entry port's slot. `[[start]]` with no ports ignores rdi, as before.
+  for (const p of prog.ports) {
+    const slot = entryPortSlots.get(p.name)!;
+    const disp = -slot * 8;
+    if (disp >= -128 && disp <= 127) {
+      e.bytes(0x48, 0x89, 0x7d, disp & 0xff); // mov [rbp+disp8], rdi
+    } else {
+      e.bytes(0x48, 0x89, 0xbd); // mov [rbp+disp32], rdi
+      e.u32(disp >>> 0);
+    }
   }
 
   emitStmts(entryFn, prog.body);
