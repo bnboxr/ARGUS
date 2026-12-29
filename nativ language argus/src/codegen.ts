@@ -155,9 +155,9 @@ function hasReenter(stmts: Stmt[]): boolean {
   return false;
 }
 
-function allocSlots(names: string[]): Map<string, number> {
+function allocSlots(names: string[], firstSlot = 1): Map<string, number> {
   const map = new Map<string, number>();
-  for (const n of names) if (!map.has(n)) map.set(n, map.size + 1);
+  for (const n of names) if (!map.has(n)) map.set(n, map.size + firstSlot);
   return map;
 }
 
@@ -242,11 +242,21 @@ export function generateX86_64(
   // --- entry frame ---------------------------------------------------------
   // Entry port slots come first: the handle the loader left in rdi is stored
   // in the port's own slot by the prologue, so values still live in slots.
-  const entrySlots = allocSlots([
-    ...prog.ports.map((p) => portSlotName(p.name)),
-    ...collectNames(prog.body),
-  ]);
-  const entryFrameBase = align16(entrySlots.size * 8);
+  //
+  // Slot 1 of the entry frame is [rbp - 8], which is exactly where the
+  // prologue's `push r15` saved the loader's r15. Slot 1 is therefore reserved
+  // and entry slots start at slot 2: otherwise an entry port would land on the
+  // saved r15, and the raw epilogue's `pop r15` would hand the device handle
+  // back to the loader instead of the loader's own r15.
+  const ENTRY_FIRST_SLOT = 2;
+  const entrySlots = allocSlots(
+    [...prog.ports.map((p) => portSlotName(p.name)), ...collectNames(prog.body)],
+    ENTRY_FIRST_SLOT,
+  );
+  // Slot 1 lives above the anchor (it IS the saved r15), so the frame below
+  // r15 only has to cover slots 2..entryMaxSlot: 8 * (entryMaxSlot - 1) bytes.
+  const entryMaxSlot = ENTRY_FIRST_SLOT - 1 + entrySlots.size;
+  const entryFrameBase = align16((entryMaxSlot - 1) * 8);
   // Body rsp is kept ≡ 8 (mod 16) in both profiles so call sites align.
   const entryFrame = profile === "linux" ? entryFrameBase + 8 : entryFrameBase;
 
@@ -254,7 +264,7 @@ export function generateX86_64(
     slots: entrySlots,
     params: [],
     bodyLabel: null,
-    scratchBase: entrySlots.size,
+    scratchBase: entryMaxSlot,
   };
 
   const entryPortSlots = new Map<string, number>();

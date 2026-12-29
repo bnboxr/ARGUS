@@ -47,7 +47,14 @@ function hasSyscallOpcode(img: Uint8Array): number {
   return -1;
 }
 
-function runRaw(name: string, source: string, expectedResult: number): void {
+interface RawExpect {
+  /** Device handle handed to the image in rdi (stage B); omitted = no handle. */
+  handle?: number;
+  /** Byte the image wrote at device offset 4 (only with a handle). */
+  data4?: number;
+}
+
+function runRaw(name: string, source: string, expectedResult: number, extra: RawExpect = {}): void {
   const safe = name.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
   let image: Uint8Array;
   try {
@@ -69,7 +76,8 @@ function runRaw(name: string, source: string, expectedResult: number): void {
   const path = join(OUT, `${safe}.raw`);
   writeFileSync(path, image);
 
-  const proc = Bun.spawnSync([HARNESS, path], { stdout: "pipe", stderr: "pipe" });
+  const args = extra.handle === undefined ? [HARNESS, path] : [HARNESS, path, String(extra.handle)];
+  const proc = Bun.spawnSync(args, { stdout: "pipe", stderr: "pipe" });
   if (proc.exitCode !== 0) {
     return bad(name, `harness failed (exit ${proc.exitCode}): ${proc.stderr.toString().trim()}`);
   }
@@ -80,7 +88,18 @@ function runRaw(name: string, source: string, expectedResult: number): void {
   if (got !== expectedResult) {
     return bad(name, `expected result ${expectedResult}, harness observed ${got}`);
   }
-  ok(name, `rax=${got}, ${image.length} bytes, no 0f 05`);
+  // The loader's callee-saved registers must survive an ARGUS call: rbx, r12-r15
+  // (and rbp) come back unchanged from the image.
+  if (!/(^|\s)callee_saved=ok(\s|$)/.test(out)) {
+    return bad(name, `callee-saved registers changed across the call: ${out}`);
+  }
+  if (extra.data4 !== undefined) {
+    const d4 = /data4=(\d+)/.exec(out);
+    if (!d4 || Number(d4[1]) !== extra.data4) {
+      return bad(name, `expected byte ${extra.data4} at device offset 4, harness saw ${d4 ? d4[1] : "?"}`);
+    }
+  }
+  ok(name, `rax=${got}, ${image.length} bytes, no 0f 05, rbx/r12-r15 unchanged`);
 }
 
 const firstSource = readFileSync(join(ROOT, "examples/first.argus"), "utf8");
@@ -284,6 +303,49 @@ code >> !exit
 [[end]]
 `,
   70,
+);
+
+// --- the loader's callee-saved registers survive the call -------------------
+// The entry frame reserves slot 1 ([rbp-8]) because that is where the prologue
+// saves the loader's r15. Entry ports start at slot 2; without that reservation
+// an entry port lands on the saved r15 and the raw epilogue's `pop r15` hands
+// the device handle back to the loader instead of the loader's own r15. The
+// harness fills rbx, r12-r15 (and rbp) with sentinels and compares them after
+// the call, so every raw test above is already checked — these pin the cases
+// down explicitly, with and without an entry port.
+
+runRaw(
+  "callee-saved registers unchanged: no entry port",
+  `[[start]]
+42:u64 >> !exit
+[[end]]
+`,
+  42,
+);
+
+runRaw(
+  "callee-saved registers unchanged: entry port, handle in rdi",
+  `[[start (uart : uart)]]
+[[effects io, device]]
+[[device uart : span 8:u64]]
+  [[register status : 0:u64, u8, read,  volatile]]
+  [[register data   : 4:u64, u8, write, volatile]]
+[[end]]
+uart.status >> read >> seen
+seen, 1:u8 >> and >> bit
+uart.data, bit >> write
+7:u8 >> !exit
+[[end]]
+`,
+  7,
+  { handle: 0x20000000, data4: 1 },
+);
+
+runRaw(
+  "callee-saved registers unchanged: stage B UART driver with a loader handle",
+  readFileSync(join(ROOT, "examples/uart-driver-b.argus"), "utf8"),
+  0,
+  { handle: 0x20000000, data4: 65 },
 );
 
 console.log(`\n${passed} passed, ${failed} failed`);
