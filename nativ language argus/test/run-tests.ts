@@ -997,6 +997,16 @@ reject(
 );
 
 reject(
+  "reserved word cannot name a value (P1.3)",
+  `[[start]]
+1:u64 >> bind >> fork
+fork >> !exit
+[[end]]
+`,
+  /:2:18: error: 'fork' is reserved and cannot name a value/,
+);
+
+reject(
   "unknown sigil",
   `[[start]]
 [[region f : (n:u64) -> (m:u64) !magic]]

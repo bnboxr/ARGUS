@@ -48,7 +48,7 @@ export function negativeCases(): NegativeCase[] {
     N("parser: missing arm after fork", `[[start]]\n1:u64, 1:u64 >> eq >> c\nc >> fork >> a, b\n[[end]]\n`, 4, 1, "missing arm [[a]] for the fork above"),
     N("parser: arm tags must follow fork order", `[[start]]\n1:u64, 1:u64 >> eq >> c\nc >> fork >> a, b\n[[a]]\n1:u64 >> v\n[[end]]\n[[other]]\n2:u64 >> v\n[[end]]\nv >> !exit\n[[end]]\n`, 7, 1, "expected arm [[b]], found [[other]]"),
     N("parser: arm tag must be alone on its line", `[[start]]\n1:u64, 1:u64 >> eq >> c\nc >> fork >> a, b\n[[a]] extra\n1:u64 >> v\n[[end]]\n[[b]]\n2:u64 >> v\n[[end]]\nv >> !exit\n[[end]]\n`, 4, 4, "the arm tag [[a]] must be alone on its line"),
-    N("parser: fork arm cannot be named start", `[[start]]\n1:u64, 1:u64 >> eq >> c\nc >> fork >> start, end\n[[start]]\n1:u64 >> v\n[[end]]\n[[end]]\n2:u64 >> v\n[[end]]\nv >> !exit\n[[end]]\n`, 4, 1, "expected the arm tag [[start]] after the fork"),
+    N("parser: fork arm cannot be named start", `[[start]]\n1:u64, 1:u64 >> eq >> c\nc >> fork >> start, end\n[[start]]\n1:u64 >> v\n[[end]]\n[[end]]\n2:u64 >> v\n[[end]]\nv >> !exit\n[[end]]\n`, 3, 14, "'start' is reserved and cannot name an arm"),
     N("parser: !exit must be the last graph statement", `[[start]]\n42:u64 >> !exit\n1:u64 >> v\n[[end]]\n`, 3, 1, "!exit must be the last statement of the graph"),
     N("parser: graph needs !exit", `[[start]]\n1:u64 >> v\n[[end]]\n`, 3, 1, "missing !exit — the graph must terminate"),
 
@@ -83,7 +83,6 @@ export function negativeCases(): NegativeCase[] {
       2,
       18,
       "'fork' is reserved and cannot name a value",
-      "P1.3: reserved words applied inconsistently",
     ),
     N("parser: !exit in a fork arm is rejected, not dropped (R2)", `[[start]]\n1:u64, 0:u64 >> eq >> t\nt >> fork >> a, b\n[[a]]\n  7:u64 >> !exit\n[[end]]\n[[b]]\n  1:u64 >> code\n[[end]]\ncode >> !exit\n[[end]]\n`, 5, 12, "!exit inside a fork arm is not supported yet"),
     N("parser: !exit in a fork arm (unindented) is rejected", `[[start]]\n1:u64, 0:u64 >> eq >> t\nt >> fork >> a, b\n[[a]]\n7:u64 >> !exit\n[[end]]\n[[b]]\n1:u64 >> code\n[[end]]\ncode >> !exit\n[[end]]\n`, 5, 10, "!exit inside a fork arm is not supported yet"),

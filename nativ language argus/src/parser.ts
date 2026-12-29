@@ -452,9 +452,6 @@ class Parser {
     if (tag.text !== "device") this.fail(tag, "expected [[device");
     const nameTok = r.expect("ident", "expected the device name after [[device");
     this.checkName(nameTok, "a device");
-    if (RESERVED.has(nameTok.text)) {
-      this.fail(nameTok, `'${nameTok.text}' is reserved and cannot name a device`);
-    }
     r.expect("colon", "expected ':' after the device name");
 
     // Binding clause, kept apart from the register map: at ADDR:u64, span N:u64.
@@ -463,6 +460,9 @@ class Parser {
       this.fail(atTok, `expected the address clause 'at ADDR:u64', found '${atTok.text}'`);
     }
     const addrTok = r.expect("number", "expected the device address after 'at'");
+    if (addrTok.text.startsWith("-")) {
+      this.fail(addrTok, `device address cannot be negative: got ${addrTok.text}`);
+    }
     r.expect("colon", "a device address needs a type annotation, e.g. 268435456:u64");
     const addrTy = r.expect("ident", "expected u64 after the address ':'");
     if (addrTy.text !== "u64") this.fail(addrTy, `a device address is u64, got '${addrTy.text}'`);
@@ -472,6 +472,9 @@ class Parser {
       this.fail(spanTok, `expected the span clause 'span N:u64' after the address, found '${spanTok.text}'`);
     }
     const spanTokNum = r.expect("number", "expected the device span in bytes after 'span'");
+    if (spanTokNum.text.startsWith("-")) {
+      this.fail(spanTokNum, `device span cannot be negative: got ${spanTokNum.text}`);
+    }
     r.expect("colon", "a device span needs a type annotation, e.g. span 8:u64");
     const spanTy = r.expect("ident", "expected u64 after the span ':'");
     if (spanTy.text !== "u64") this.fail(spanTy, `a device span is u64, got '${spanTy.text}'`);
@@ -524,6 +527,9 @@ class Parser {
     const nameTok = r.expect("ident", "expected the register name after [[register");
     r.expect("colon", `expected ':' after register name '${nameTok.text}'`);
     const offTok = r.expect("number", `expected the register offset after '${nameTok.text}:'`);
+    if (offTok.text.startsWith("-")) {
+      this.fail(offTok, `register offset cannot be negative: got ${offTok.text}`);
+    }
     r.expect("colon", "a register offset needs a type annotation, e.g. 0:u64");
     const offTy = r.expect("ident", "expected u64 after the register offset ':'");
     if (offTy.text !== "u64") this.fail(offTy, `a register offset is u64, got '${offTy.text}'`);
@@ -598,9 +604,6 @@ class Parser {
     if (tag.text !== "region") this.fail(tag, "expected [[region");
     const nameTok = r.expect("ident", "expected the region name after [[region");
     this.checkName(nameTok, "a region");
-    if (RESERVED.has(nameTok.text)) {
-      this.fail(nameTok, `'${nameTok.text}' is reserved and cannot name a region`);
-    }
     r.expect("colon", "expected ':' after the region name");
     const params = this.parsePorts(r, "parameter");
     r.expect("arrow", "expected '->' between the parameter and result ports");
@@ -628,6 +631,9 @@ class Parser {
   checkName(tok: Token, what: string): void {
     if ((TYPE_NAMES as readonly string[]).includes(tok.text)) {
       this.fail(tok, `'${tok.text}' is a type name and cannot name ${what}`);
+    }
+    if (RESERVED.has(tok.text)) {
+      this.fail(tok, `'${tok.text}' is reserved and cannot name ${what}`);
     }
   }
 
@@ -864,9 +870,6 @@ class Parser {
         this.fail(opTok, `region '${opTok.text}' returns a result — name it after '>>'`);
       }
       this.checkName(opTok, "a value");
-      if (RESERVED.has(opTok.text)) {
-        this.fail(opTok, `'${opTok.text}' is reserved and cannot name a value`);
-      }
       if (opTok.text.endsWith("!")) {
         this.fail(opTok, `'${opTok.text}' is not a valid value name`);
       }

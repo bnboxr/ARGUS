@@ -94,5 +94,48 @@ code >> !exit
       col: 10,
       message: "region 'idle' never returns (every path reenters), so its result port 'r' is never bound",
     },
+    {
+      name: "R4: negative device address is rejected at line:column",
+      source: `[[start]]
+[[effects io, device]]
+[[device uart : at -268435456:u64, span 8:u64]]
+  [[register status : 0:u64, u8, read, volatile]]
+[[end]]
+0:u8 >> !exit
+[[end]]
+`,
+      line: 3,
+      col: 20,
+      message: "device address cannot be negative: got -268435456",
+    },
+    {
+      name: "R4: negative device span is rejected at line:column",
+      source: `[[start]]
+[[effects io, device]]
+[[device uart : at 268435456:u64, span -8:u64]]
+  [[register status : 0:u64, u8, read, volatile]]
+[[end]]
+0:u8 >> !exit
+[[end]]
+`,
+      line: 3,
+      col: 40,
+      message: "device span cannot be negative: got -8",
+    },
+    {
+      name: "R4: negative register offset is rejected at line:column",
+      source: `[[start]]
+[[effects io, device]]
+[[device uart : at 268435456:u64, span 8:u64]]
+  [[register status : -8:u64, u8, read, volatile]]
+[[end]]
+uart.status >> read >> seen
+seen >> !exit
+[[end]]
+`,
+      line: 4,
+      col: 23,
+      message: "register offset cannot be negative: got -8",
+    },
   ];
 }

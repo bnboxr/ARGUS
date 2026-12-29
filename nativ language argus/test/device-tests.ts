@@ -237,6 +237,46 @@ const TAIL = `0:u8 >> !exit
 `;
 
 reject(
+  "negative device address",
+  `[[start]]
+[[effects io, device]]
+[[device uart : at -268435456:u64, span 8:u64]]
+  [[register status : 0:u64, u8, read, volatile]]
+[[end]]
+0:u8 >> !exit
+[[end]]
+`,
+  /:3:20: error: device address cannot be negative: got -268435456/,
+);
+
+reject(
+  "negative device span",
+  `[[start]]
+[[effects io, device]]
+[[device uart : at 268435456:u64, span -8:u64]]
+  [[register status : 0:u64, u8, read, volatile]]
+[[end]]
+0:u8 >> !exit
+[[end]]
+`,
+  /:3:40: error: device span cannot be negative: got -8/,
+);
+
+reject(
+  "negative register offset",
+  `[[start]]
+[[effects io, device]]
+[[device uart : at 268435456:u64, span 8:u64]]
+  [[register status : -8:u64, u8, read, volatile]]
+[[end]]
+uart.status >> read >> seen
+seen >> !exit
+[[end]]
+`,
+  /:4:23: error: register offset cannot be negative: got -8/,
+);
+
+reject(
   "register beyond span",
   `[[start]]
 [[effects io, device]]
